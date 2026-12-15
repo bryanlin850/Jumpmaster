@@ -97,7 +97,9 @@ If a task looks stuck, check shared status first. The owner can use its own `run
 - `{"action":"stop_orphan"}` requests Stop for a running text task with a disconnected submission marker. Check the current task on the Mac before approving. Stopping leaves previous actions in place.
 - `{"action":"restart_idle"}` requests a normal quit and reopen of a visible, empty, idle Skydive text composer. Visible replies can disappear. Save anything you need first. A fully unresponsive app may need manual intervention.
 
-The first Mac prompt defaults to Cancel. Each approval also requires fresh device-owner authentication with macOS. Never send a password to the AI. Either prompt can time out. No approval flag is accepted through MCP. A missing approval, an active owner, an unrecognized state, a draft, voice input or a usage pause prevents recovery. Jumpmaster rechecks the reservation, process, editor and requested action after approval. It does not force quit Skydive, override another holder, press Continue or clear task history. When you only want to remove on-screen replies, use the cleanup tools.
+Jumpmaster shows one confirmation dialog on the Mac. Cancel is the default, and the dialog expires after 22 seconds. Choosing **Stop Task** or **Restart Skydive** confirms that action without a password or Touch ID. MCP cannot pass an approval flag. Software with desktop control could click the dialog, so only connect clients you trust.
+
+A missing confirmation, an active owner, an unrecognized state, a draft, voice input or a usage pause prevents recovery. Jumpmaster rechecks the reservation, process, editor and requested action after confirmation. It does not force quit Skydive, override another holder, press Continue or clear task history. When you only want to remove on-screen replies, use the cleanup tools.
 
 ## Cleaning up the screen
 

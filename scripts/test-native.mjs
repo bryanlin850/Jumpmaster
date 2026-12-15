@@ -14,7 +14,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'jumpmaster-verify-'))
 const clients = []
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: scratch, encoding: 'utf8' })
 async function connect(transport) {
-  const client = new Client({ name: 'jumpmaster-check', version: '1.5.0' })
+  const client = new Client({ name: 'jumpmaster-check', version: '1.5.1' })
   clients.push(client)
   await client.connect(transport)
   return client
@@ -38,6 +38,8 @@ try {
   const extension = fileURLToPath(new URL('Jumpmaster-MCP.mcpb', release))
   assert.deepEqual(readFileSync(extension), readFileSync(join(app, 'Contents/Resources/Jumpmaster-MCP.mcpb')))
   assert.deepEqual(readFileSync(settings.command), readFileSync(join(bundle, 'Contents/MacOS/Jumpmaster')))
+  assert.doesNotMatch(run('otool', ['-L', settings.command]), /LocalAuthentication\.framework/,
+    'Jumpmaster recovery should only use the confirmation dialog')
   run('unzip', ['-q', extension])
   const manifest = JSON.parse(readFileSync(join(scratch, 'manifest.json')))
   assert.equal(manifest.name, 'jumpmaster-mcp')

@@ -21,7 +21,7 @@ export function createServer(testCall, store = undefined) {
     : () => new Helper(helper), store, testCall ?? observe)
   const ctl = session.ctl
   const call = (...args) => session.call(...args)
-  const server = new McpServer({ name: store ? 'jumpmaster-mcp-preview' : 'jumpmaster-mcp-node', version: store ? '1.5.0-preview.1' : '1.5.0' }, { instructions })
+  const server = new McpServer({ name: store ? 'jumpmaster-mcp-preview' : 'jumpmaster-mcp-node', version: store ? '1.5.1-preview.1' : '1.5.1' }, { instructions })
   server.server.onclose = () => { void session.close() }
   const run_id = z.string().uuid().describe('The latest run ID returned to this caller on this connection.')
   const wait = z.number().int().min(1).max(90).default(25)
@@ -56,7 +56,7 @@ export function createServer(testCall, store = undefined) {
   const operate = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
   add('status', 'Read shared activity and reservation status even if another thread is using Skydive. Shows occupied seconds, whether a Jumpmaster worker is connected and possible orphaning. Omit run_id unless checking your own task. Time alone does not establish a stuck task.',
     { run_id: run_id.optional() }, localRead)
-  add('reset', 'Only when the person explicitly requests recovery. Ask for local Mac approval to stop a disconnected task or gracefully restart an idle text composer. Cannot interrupt a connected owner. Never click approval for the person. No force quit.',
+  add('reset', 'Only when the person explicitly requests recovery. Show one confirmation dialog on the Mac to stop a disconnected task or gracefully restart an idle text composer. Cannot interrupt a connected owner. Never click approval for the person. No force quit.',
     { action: z.enum(['stop_orphan', 'restart_idle']) },
     { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false })
   add('open', 'Open the Skydive text composer. Refuses to overwrite drafts or deliberately start voice mode.',

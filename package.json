@@ -1,6 +1,6 @@
 {
   "name": "jumpmaster-mcp",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "description": "Unofficial local stdio MCP bridge for the Skydive text composer on macOS",
   "type": "module",

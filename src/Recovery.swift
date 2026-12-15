@@ -1,5 +1,4 @@
 import Cocoa
-import LocalAuthentication
 
 enum ResetAction: String {
     case stop = "stop_orphan"
@@ -30,12 +29,12 @@ enum ResetAction: String {
 private enum Approval {
     static let denied = BridgeError("approval_required", "Mac approval was cancelled, expired or unavailable. No reset was performed.")
 
-    // A model can request the prompt. It cannot supply the answer or the
-    // device-owner authentication, and neither decision is reused.
+    // Accept only the action button on this alert. MCP arguments cannot
+    // supply a response, and cancellation or timeout leaves Skydive alone.
     static func confirm(_ action: ResetAction) async throws {
         let settings = [
             kCFUserNotificationAlertHeaderKey as String: "Jumpmaster — " + action.button + "?",
-            kCFUserNotificationAlertMessageKey as String: action.reason + " Approve only if you requested this. macOS will ask you to authenticate.",
+            kCFUserNotificationAlertMessageKey as String: action.reason + " Approve only if you requested this.",
             kCFUserNotificationDefaultButtonTitleKey as String: "Cancel",
             kCFUserNotificationAlternateButtonTitleKey as String: action.button
         ]
@@ -51,20 +50,6 @@ private enum Approval {
         } onCancel: { CFUserNotificationCancel(alert) }
         try Task.checkCancellation()
         guard selected else { throw denied }
-        let context = LAContext()
-        context.localizedCancelTitle = "Cancel"
-        context.touchIDAuthenticationAllowableReuseDuration = 0
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(23))
-            context.invalidate()
-        }
-        defer { timeout.cancel(); context.invalidate() }
-        let approved = await withTaskCancellationHandler {
-            (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
-                localizedReason: "Jumpmaster: " + action.reason)) == true
-        } onCancel: { context.invalidate() }
-        try Task.checkCancellation()
-        guard approved else { throw denied }
     }
 }
 

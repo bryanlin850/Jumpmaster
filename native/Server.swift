@@ -67,7 +67,7 @@ import Foundation
                   let latest = versions.first else { return fail(id, -32602, "Missing protocol version") }
             initialized = true
             send(id, ["protocolVersion": versions.contains(offered) ? offered : latest,
-                      "serverInfo": ["name": "jumpmaster-mcp", "version": "1.5.0"],
+                      "serverInfo": ["name": "jumpmaster-mcp", "version": "1.5.1"],
                       "capabilities": ["tools": Object()], "instructions": schema["instructions"] ?? ""])
         case "ping": send(id, [:])
         case "tools/list" where initialized: send(id, ["tools": schema["tools"] ?? []])

@@ -66,7 +66,7 @@ The local build prepared on this Mac uses Apple Development signing and has not 
 
 After building both Node variants with `npm run build` and `npm run build:preview`, use `npm run session-test` to verify lock contention across four connections without submitting a task. Add `-- --live` to send a text-only request, verify exclusion after timeout, and remove only the test reply. Add `--disconnect` to that live test to verify that a disconnected client leaves its running task protected. The Mac needs an idle, visible text composer.
 
-With the idle composer visible, `npm run reset-test` checks the refusal of a nonexistent orphan and invalid approval parameters. Add `-- --restart` only if you want the real Mac confirmation. The test checks for an empty panel with no visible overlays and never presses an approval button. A real restart requires a person at the Mac.
+With the idle composer visible, `npm run reset-test` checks the refusal of a nonexistent orphan and invalid approval parameters. Add `-- --restart` only if you want the real Mac confirmation. The test checks for an empty panel with no visible overlays and never presses an approval button. Choose **Restart Skydive** to confirm. Jumpmaster does not ask for a password or Touch ID.
 
 For a live test using the installed app’s own permissions, use the following commands. These submit real Skydive requests. The stop test requires the optional monitor to be enabled and should run only on an idle Mac.
 

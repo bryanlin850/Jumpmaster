@@ -1,6 +1,6 @@
 # Jumpmaster task monitor preview
 
-Version 1.5.0-preview.1 adds optional, read-only task tracking to the same ten tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
+Version 1.5.1-preview.1 adds optional, read-only task tracking to the same ten tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
 
 ## Try it in the native app
 
