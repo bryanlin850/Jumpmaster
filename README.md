@@ -1,12 +1,12 @@
 # Jumpmaster for Mac
 
-This unofficial local MCP server sends typed instructions to the **Skydive app bundled with ChatGPT**. Skydive operates the signed-in Mac desktop. The calling AI can steer the task, wait, read the visible answer, close individual replies, hide the panel or stop a task.
+This unofficial local MCP server sends typed instructions to the **Skydive app bundled with ChatGPT**. Skydive operates the signed-in Mac desktop. The calling AI can steer the task, wait, read the visible answer, close individual replies, hide the panel or stop its own task. Any connected client can inspect shared status and request recovery with your local approval.
 
 ## Native Mac app
 
 [Set up the native app](NATIVE.md) for Claude Desktop and other local MCP clients. This version has a SwiftUI setup window, its own macOS permission identity and an optional [task monitor](PREVIEW.md). The [Mac app](dist/native/Jumpmaster-Mac.zip) and [Claude extension](dist/native/Jumpmaster-MCP.mcpb) work together. Use one connection method per client.
 
-The native command is `jumpmaster-mcp`. Use `jumpmaster-mcp --config` to print the configuration or `jumpmaster-mcp --doctor` to check the app’s permissions. The server key is `jumpmaster`. The [nine tools](#tools) use the `jumpmaster_` prefix.
+The native command is `jumpmaster-mcp`. Use `jumpmaster-mcp --config` to print the configuration or `jumpmaster-mcp --doctor` to check the app’s permissions. The server key is `jumpmaster`. The [ten tools](#tools) use the `jumpmaster_` prefix.
 
 ## Optional Node installation
 
@@ -46,7 +46,7 @@ For routine work, the client can use this guidance.
 
 | Tool | What it does |
 | --- | --- |
-| `jumpmaster_status` | Checks the installation, permissions, lock state, activity and whether the composer holds a draft. The draft contents stay local. |
+| `jumpmaster_status` | Checks installation, permissions, activity and the shared reservation. No arguments are needed. Only your own latest `run_id` can request extra task monitor details. |
 | `jumpmaster_open` | Opens the text composer. Returns an error for a detected voice session, existing draft or missing setup. |
 | `jumpmaster_run` | Takes `instruction` and optional `wait_seconds`. Opens the composer if needed. Refuses a normal request while Skydive appears busy. |
 | `jumpmaster_steer` | Steers your own pending task. Include its `run_id` with the new instruction. Use the new ID for subsequent calls. |
@@ -54,6 +54,7 @@ For routine work, the client can use this guidance.
 | `jumpmaster_read` | Reads Skydive's currently visible annotations, which may include older replies. Set `include_images` to true for cropped PNG images up to 2 MB per window. |
 | `jumpmaster_hide` | Hides the idle text composer and all annotations. Reopening Skydive restores them. Takes no arguments. |
 | `jumpmaster_dismiss` | Closes one visible text drawing with Skydive’s X. Supply the current `message_id` from `jumpmaster_read`. This leaves task history alone. |
+| `jumpmaster_reset` | Requests human-approved recovery on the Mac. Choose `stop_orphan` or `restart_idle`. A connected owner blocks both. |
 | `jumpmaster_stop` | Stops your own pending task. Requires its `run_id`. Previously performed actions stay in effect. |
 
 The server sends the exact instruction, up to 8,000 UTF-16 units. Waits default to 25 seconds and allow 1–90 seconds. For longer jobs use `wait_seconds: 0` on run or steer, then call wait with the returned ID. A timeout leaves Skydive running. Input and OCR add overhead outside the wait window.
@@ -69,15 +70,34 @@ A submitted run means the composer cleared and Skydive appeared to be working. A
 
 ## One caller at a time
 
-Jumpmaster 1.4 reserves Skydive before opening the composer or reading the screen. The native server, Node server and preview share a per-user macOS file lock. Connecting or listing tools does not reserve the Mac. A competing call receives `busy` immediately and is never queued. No prompts, screenshots or IDs are written to the lock.
+Jumpmaster reserves Skydive before opening the composer or reading the screen. The native server, Node server and preview share a per-user macOS file lock. Connecting or listing tools does not reserve the Mac. A competing control or reply read receives `busy` immediately and is never queued. Shared status stays available. No prompts, screenshots or IDs are written to the lock.
 
 - The reservation covers submission, work, waiting and the final reply capture. A timeout, cancelled wait or `wait_seconds: 0` leaves the task reserved. Jumpmaster follows it in the background, saves the result in memory for the latest run on that connection, and releases automatically when observation finishes.
-- Save the returned `run_id`. While pending, only the original connection with the current ID may call `jumpmaster_wait`, `jumpmaster_status`, `jumpmaster_read`, `jumpmaster_steer` or `jumpmaster_stop`. One foreground call runs at a time. Wait for the previous call to return or cancel its wait before sending another. Use brief waits if you want to steer frequently.
+- Save the returned `run_id`. While pending, only the original connection with the current ID may call `jumpmaster_wait`, `jumpmaster_read`, `jumpmaster_steer` or `jumpmaster_stop`. One foreground call runs at a time. Wait for the previous call to return or cancel its wait before sending another. Use brief waits if you want to steer frequently.
 - If Skydive pauses at a usage checkpoint, Jumpmaster reports `usage_paused` and keeps the reservation while the task is pending. Only a person should decide whether to press Continue. Once resumed, follow the same run ID.
 - A new task, opening the composer and overlay cleanup must wait until the reservation ends. A past run ID cannot stop a later task. Use the Mac’s manual stop shortcut if the client loses its run ID or disconnects.
 - On disconnect macOS releases the file descriptor. A one-byte marker left by an interrupted submission requires a check for stable idle controls or a stopped Skydive process before the next client can proceed. There is no timer that lets a second caller take over a working session.
 
 The lock covers updated Jumpmaster clients in the same macOS account. Reconnect older clients after upgrading. MCP can multiplex chats on one connection, so keep the run ID within the originating chat. Direct human actions and other automation can still control Skydive. Visible overlays are shared once a task ends. Each reservation lasts for one active operation.
+
+## Shared status and recovery
+
+Ask **“Is Skydive busy, for how long, and is the owner still connected?”** The client can call `jumpmaster_status` with no arguments even if a different chat controls Skydive. The same view is available through `jumpmaster-mcp --doctor`. Status neither takes the composer lock nor clears an interrupted submission. It reads only UI metadata. No prompt, draft contents, notice text, reply, image or run ID is returned. Pass your own latest `run_id` on the original connection to include matching task metadata when the task monitor is available.
+
+| Field | Interpretation |
+| --- | --- |
+| `state.activity` | Skydive appears `working`, `usage_paused`, `idle` or `unknown`. A hidden or unavailable panel can report unknown. |
+| `reservation.status` | `free` means no Jumpmaster reservation. `occupied` means the lock is held. `orphaned` means a submission marker remains with active or paused work and no lock holder. `recovery_pending` means a marker remains and the next regular call must verify stable idle controls. |
+| `reservation.owner_connected` | A Jumpmaster worker currently holds the OS lock. This cannot tell whether the AI is responsive. |
+| `reservation.occupied_seconds` | Approximate elapsed wall time for the reservation or suspected orphan. Long tasks can be healthy. |
+| `reservation.possibly_orphaned` | The previous caller appears to have disconnected while work is still visible. The marker alone cannot identify later manual activity. |
+
+If a task looks stuck, check shared status first. The owner can use its own `run_id` to wait or stop. Other clients can request one of two actions with `jumpmaster_reset` when a person asks for help.
+
+- `{"action":"stop_orphan"}` requests Stop for a running text task with a disconnected submission marker. Check the current task on the Mac before approving. Stopping leaves previous actions in place.
+- `{"action":"restart_idle"}` requests a normal quit and reopen of a visible, empty, idle Skydive text composer. Visible replies can disappear. Save anything you need first. A fully unresponsive app may need manual intervention.
+
+The first Mac prompt defaults to Cancel. Each approval also requires fresh device-owner authentication with macOS. Never send a password to the AI. Either prompt can time out. No approval flag is accepted through MCP. A missing approval, an active owner, an unrecognized state, a draft, voice input or a usage pause prevents recovery. Jumpmaster rechecks the reservation, process, editor and requested action after approval. It does not force quit Skydive, override another holder, press Continue or clear task history. When you only want to remove on-screen replies, use the cleanup tools.
 
 ## Cleaning up the screen
 
@@ -123,4 +143,4 @@ npm run click-test
 
 The live smoke test requests a random text reply. The click test opens a temporary window, asks Skydive to click a button, and compares the returned OCR text with a random code generated by the button handler. Set `JUMPMASTER_TEST_COMMAND` to the absolute executable path to test a specific installed copy.
 
-To remove the integration, disconnect the server in the client and remove the installed launcher and supporting directory above. Remove the Claude bundle through Claude if installed. The helper uses an advisory lock file at `~/Library/Caches/skydive-mcp/composer.lock`.
+To remove the integration, disconnect the server in the client and remove the installed launcher and supporting directory above. Remove the Claude bundle through Claude if installed. The helper uses `composer.lock` for reservations and `approval.lock` to serialize recovery prompts under `~/Library/Caches/skydive-mcp/`.

@@ -16,7 +16,7 @@ try {
   await client.connect(transport)
   const { tools } = await client.listTools()
   console.log('Discovered', tools.map(t => t.name).join(', '))
-  assert.equal(tools.length, 9)
+  assert.equal(tools.length, 10)
   const { state } = await check('status')
   assert.equal(state.installed, true)
   if (process.argv.includes('--live')) {

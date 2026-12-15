@@ -32,10 +32,10 @@ try {
   const response = await check('stop', { run_id: start.run_id })
   assert.equal(response.outcome, 'stop_checked')
   assert.equal((await check('wait', { run_id: start.run_id, wait_seconds: 1 })).outcome, 'stop_requested')
-  let final = await check('status')
+  let final = await check('status', { run_id: start.run_id })
   for (let i = 0; i < 15 && final.task?.state !== 'done'; i++) {
     await sleep(200)
-    final = await check('status')
+    final = await check('status', { run_id: start.run_id })
   }
   console.log('After stop', final.state.activity, final.task)
   assert.ok(final.state.activity !== 'working' && final.task?.id === task.id && final.task.state === 'done')

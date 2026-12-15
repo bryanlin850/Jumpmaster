@@ -9,16 +9,16 @@ const missing = () => problem('unknown_run', 'Use the run_id of your own latest 
 // One helper owns both the OS lock and all UI calls, even when the client
 // stops waiting. Losing the pipe cannot leave a second, unlocked writer.
 export class Helper {
-  constructor(path) {
-    this.child = spawn(path, ['--session'], { stdio: ['pipe', 'pipe', 'ignore'] })
+  constructor(path, args = ['--session']) {
+    this.child = spawn(path, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => this.child.once('close', resolve))
     this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]()
     this.child.on('error', () => {})
     this.child.stdin.on('error', () => {})
   }
 
-  async next() {
-    const timer = setTimeout(() => this.child.kill('SIGKILL'), 20000)
+  async next(ms = 20000) {
+    const timer = setTimeout(() => this.child.kill('SIGKILL'), ms)
     try {
       const line = await this.lines.next()
       if (line.done) throw problem('native_failed', 'Lost the Jumpmaster helper. Check Skydive before retrying.')
@@ -27,6 +27,19 @@ export class Helper {
       return result
     } finally {
       clearTimeout(timer)
+    }
+  }
+
+  static async once(path, args, signal) {
+    signal?.throwIfAborted()
+    const child = new Helper(path, args)
+    const cancel = () => child.child.stdin.end()
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      return await child.next(args[0] === '--reset' ? 58000 : 10000)
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      await child.close(false)
     }
   }
 
@@ -46,7 +59,10 @@ export class Helper {
 }
 
 export class Session {
-  constructor(factory, store) {
+  constructor(factory, store, observer) {
+    this.observer = observer
+    this.store = store
+    this.disconnect = new AbortController()
     this.factory = factory
     this.ctl = new Controller((...args) => this.call(...args), { store })
   }
@@ -69,6 +85,7 @@ export class Session {
 
   async close() {
     this.closed = true
+    this.disconnect.abort()
     this.monitor?.abort()
     await this.release(false)
   }
@@ -94,7 +111,22 @@ export class Session {
     })()
   }
 
-  async perform(action, args, operation) {
+  async status(id, signal) {
+    if (id && this.ctl.last?.id !== id) throw missing()
+    const status = await this.observer('status', {}, signal)
+    if (!this.store) return status
+    const task = id && this.ctl.last?.id === id ? this.ctl.last?.track?.() : null
+    return { ...status, task_monitor: this.store.checkpoint() ? 'available' : 'ui_fallback', ...(task && { task }) }
+  }
+
+  async perform(action, args, operation, signal) {
+    if (this.closed) throw busy()
+    const scope = signal ? AbortSignal.any([signal, this.disconnect.signal]) : this.disconnect.signal
+    if (action === 'status') return this.status(args.run_id, scope)
+    if (action === 'reset') {
+      if (this.pending || this.occupied) throw busy()
+      return this.observer('reset', args, scope)
+    }
     if (this.occupied || this.closed) throw busy()
     if (this.pending && args.run_id !== this.pending.id) throw busy()
     this.occupied = true

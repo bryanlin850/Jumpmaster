@@ -23,7 +23,7 @@ const lines = items => items.flatMap(m => m.lines).sort()
 const same = (a, b) => JSON.stringify(lines(a)) === JSON.stringify(lines(b))
 try {
   await client.connect(new StdioClientTransport({ ...options, cwd: '/' }))
-  assert.equal((await client.listTools()).tools.length, 9)
+  assert.equal((await client.listTools()).tools.length, 10)
   const { state } = await call('status')
   assert.ok(state.screenRecording && state.accessibility && !state.locked && !state.hasDraft)
   assert.equal(state.activity, 'idle')

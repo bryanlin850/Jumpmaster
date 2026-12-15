@@ -19,7 +19,7 @@ test('handshake, tool list, bounds, invalid input and extra arguments', async t 
   let calls = 0
   const client = await connect(t, () => { calls++; return {} })
   const list = (await client.listTools()).tools
-  assert.deepEqual(list.map(item => item.name).sort(), ['dismiss','hide','open','read','run','status','steer','stop','wait'].map(s => 'jumpmaster_' + s))
+  assert.deepEqual(list.map(item => item.name).sort(), ['dismiss','hide','open','read','reset','run','status','steer','stop','wait'].map(s => 'jumpmaster_' + s))
   for (const args of [{}, { instruction: ' ' }, { instruction: 'x'.repeat(8001) },
     { instruction: 'abc', wait_seconds: -1 }, { instruction: 'abc', wait_seconds: 91 },
     { instruction: 'abc', command: 'unexpected' }, { instruction: 'a\0b' }]) {
@@ -94,13 +94,15 @@ test('a pending run excludes other threads on the same MCP connection and only a
   const { run_id } = run.structuredContent
   const foreign = 'deadbeef-b2a3-4f09-8051-2cfd30a297be'
   for (const [name, args] of [
-    ['run', { instruction: 'other', wait_seconds: 0 }], ['open'], ['read'], ['hide'], ['status'],
+    ['run', { instruction: 'other', wait_seconds: 0 }], ['open'], ['read'], ['hide'], ['reset', { action: 'stop_orphan' }],
     ['dismiss', { message_id: 'f'.repeat(24) }], ['stop', { run_id: foreign }],
     ['steer', { run_id: foreign, instruction: 'interrupt' }], ['wait', { run_id: foreign }]
   ]) assert.equal(code(await call(name, args)), 'busy', name)
   assert.ok(requests.every(a => a === 'status' || a === 'run'))
   assert.equal(requests.filter(a => a === 'run').length, 1)
   assert.equal((await call('status', { run_id })).structuredContent.state.activity, 'working')
+  assert.equal((await call('status')).structuredContent.state.activity, 'working')
+  assert.equal(code(await call('status', { run_id: foreign })), 'unknown_run')
   const steer = await call('steer', { run_id, instruction: 'correction', wait_seconds: 0 })
   const next = steer.structuredContent.run_id
   assert.notEqual(next, run_id)
@@ -162,11 +164,49 @@ test('a usage pause keeps a run reserved and never triggers Continue', async t =
   const result = await call('run', { instruction: 'pause' })
   const { run_id, outcome } = result.structuredContent
   assert.equal(outcome, 'usage_paused')
-  assert.equal(code(await call('status')), 'busy')
+  assert.equal((await call('status')).structuredContent.state.activity, 'usage_paused')
   assert.equal(code(await call('hide')), 'busy')
   assert.equal((await call('wait', { run_id })).structuredContent.outcome, 'usage_paused')
   phase = 'idle'
   assert.equal((await call('wait', { run_id })).structuredContent.outcome, 'idle')
   assert.ok(requests.every(a => a === 'status' || a === 'run'))
   assert.equal((await call('status')).structuredContent.state.activity, 'idle')
+})
+
+test('shared status can run during a foreground call and reset cannot bypass the owner', async t => {
+  const started = Promise.withResolvers(), complete = Promise.withResolvers()
+  const client = await connect(t, async name => {
+    if (name === 'status') return { state: { activity: 'working' }, reservation: { owner_connected: true } }
+    if (name === 'read') {
+      started.resolve()
+      await complete.promise
+      return { overlays: [] }
+    }
+    assert.fail('A competing write reached the helper.')
+  })
+  const call = (name, args = {}) => client.callTool({ name: 'jumpmaster_' + name, arguments: args })
+  const first = call('read')
+  await started.promise
+  try {
+    assert.equal((await call('status')).structuredContent.reservation.owner_connected, true)
+    assert.equal(code(await call('reset', { action: 'restart_idle' })), 'busy')
+    assert.equal(code(await call('open')), 'busy')
+  } finally { complete.resolve() }
+  await first
+})
+
+test('reset has two explicit actions, no agent approval or force parameter', async t => {
+  const requests = []
+  const client = await connect(t, async (name, args) => {
+    requests.push([name, args])
+    throw problem('approval_required', 'cancelled')
+  })
+  const reset = args => client.callTool({ name: 'jumpmaster_reset', arguments: args })
+  for (const args of [{}, { action: 'quit' }, { action: 'restart_idle', approved: true },
+    { action: 'stop_orphan', force: true }, { action: 'stop_orphan', run_id: 'override' }]) {
+    assert.equal((await reset(args)).isError, true)
+  }
+  assert.deepEqual(requests, [])
+  for (const action of ['restart_idle', 'stop_orphan']) assert.equal(code(await reset({ action })), 'approval_required')
+  assert.equal(requests.length, 2)
 })

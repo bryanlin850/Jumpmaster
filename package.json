@@ -1,6 +1,6 @@
 {
   "name": "jumpmaster-mcp",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Unofficial local stdio MCP bridge for the Skydive text composer on macOS",
   "type": "module",
@@ -25,7 +25,8 @@
     "stop-test": "node scripts/stop-test.mjs",
     "source:native": "bash scripts/pack-native-source.sh",
     "cleanup-test": "node scripts/cleanup-test.mjs",
-    "session-test": "node scripts/session-test.mjs"
+    "session-test": "node scripts/session-test.mjs",
+    "reset-test": "node scripts/reset-test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

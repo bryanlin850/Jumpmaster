@@ -63,11 +63,14 @@ func asObject(_ value: some Encodable) throws -> Object {
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    func status() throws -> Object {
-        var answer = try asObject(Result(state: Composer().state))
+    func status(runID: String? = nil) throws -> Object {
+        if let runID, last?.id != runID {
+            throw BridgeError("unknown_run", "Use no arguments for shared status, or your own latest run_id for task details.")
+        }
+        var answer = try asObject(Bridge.sharedStatus())
         answer["task_monitor"] = UserDefaults.standard.bool(forKey: "monitorTasks")
             ? (TaskMonitor() == nil ? "ui_fallback" : "available") : "disabled"
-        answer["task"] = last?.track?()?.json
+        if runID != nil { answer["task"] = last?.track?()?.json }
         return answer
     }
 
@@ -76,6 +79,7 @@ func asObject(_ value: some Encodable) throws -> Object {
         switch name {
         case "jumpmaster_status", "jumpmaster_stop": keys = ["run_id"]
         case "jumpmaster_open", "jumpmaster_hide": keys = []
+        case "jumpmaster_reset": keys = ["action"]
         case "jumpmaster_dismiss": keys = ["message_id"]
         case "jumpmaster_read": keys = ["include_images", "run_id"]
         case "jumpmaster_wait": keys = ["run_id", "wait_seconds"]
@@ -97,6 +101,12 @@ func asObject(_ value: some Encodable) throws -> Object {
         let id = args["run_id"] as? String
         if args["run_id"] != nil, UUID(uuidString: id ?? "") == nil { throw invalid }
         if ["stop", "steer", "wait"].contains(action), id == nil { throw invalid }
+        if action == "status" { return try status(runID: id) }
+        if action == "reset" {
+            guard let name = args["action"] as? String, let reset = ResetAction(rawValue: name) else { throw invalid }
+            guard !occupied, pending == nil else { throw SessionLock.busy }
+            return try asObject(await Recovery.request(reset))
+        }
         guard !occupied else { throw SessionLock.busy }
         occupied = true
         defer { occupied = false }
@@ -122,7 +132,6 @@ func asObject(_ value: some Encodable) throws -> Object {
     private func perform(_ action: String, _ args: Object, _ seconds: Int, _ lock: SessionLock,
                          _ invalid: BridgeError, _ missing: BridgeError) async throws -> Object {
         switch action {
-        case "status": return try status()
         case "wait":
             guard let run = last, args["run_id"] as? String == run.id else { throw missing }
             return try await follow(run, seconds)
@@ -175,8 +184,7 @@ func asObject(_ value: some Encodable) throws -> Object {
         // The synchronous edit and Return run under the cross-process lock.
         // A short task can disappear before the UI acknowledgment is observed.
         do {
-            try lock.submitting()
-            initial = try Composer.submit(text, steer: action == "steer")
+            initial = try Composer.submit(text, steer: action == "steer", session: lock)
         } catch let error as BridgeError where error.code == "unconfirmed" {
             guard let track = mark?.track(text), track() != nil else { throw error }
             let run = Run(before, track)

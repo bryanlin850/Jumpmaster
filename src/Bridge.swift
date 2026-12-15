@@ -9,6 +9,7 @@ struct Request: Decodable {
 
 struct Result: Encodable {
     var state: State?
+    var reservation: Reservation?
     var outcome: String?
     var message_id: String?
     var overlays: [Overlay]?
@@ -19,6 +20,21 @@ struct Result: Encodable {
 @main
 #endif
 struct Bridge {
+    static func sharedStatus() throws -> Result {
+        var state = Composer(metadataOnly: true).state
+        var snapshot = try SessionLock.inspect()
+        // AX can briefly lose the nonactivating panel during transitions.
+        // Retry the observation only. Keep unknown if evidence is missing.
+        for _ in 0..<2 {
+            guard snapshot.marked, state.running, state.accessibility, !state.locked,
+                  state.activity == "unknown", state.composer != "voice" else { break }
+            try pause(0.09)
+            state = Composer(metadataOnly: true).state
+            snapshot = try SessionLock.inspect()
+        }
+        return Result(state: state, reservation: Reservation(snapshot, activity: state.activity))
+    }
+
     @MainActor static func handle(_ input: Request, session: SessionLock) async throws -> Result {
         switch input.action {
         case "status":
@@ -47,8 +63,7 @@ struct Bridge {
                 !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.contains("\0") else {
                 throw BridgeError("invalid_instruction", "Provide 1–8000 characters of nonblank text.")
             }
-            try session.submitting()
-            return Result(state: try Composer.submit(text, steer: input.action == "steer"))
+            return Result(state: try Composer.submit(text, steer: input.action == "steer", session: session))
         case "stop":
             return Result(state: try Composer().cancel())
         default:
@@ -74,6 +89,19 @@ struct Bridge {
     @MainActor static func main() async {
         _ = NSScreen.screens
         do {
+            if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--reset",
+               let action = ResetAction(rawValue: CommandLine.arguments[2]) {
+                let request = Task { try await Recovery.request(action) }
+                FileHandle.standardInput.readabilityHandler = { input in
+                    if input.availableData.isEmpty { request.cancel(); input.readabilityHandler = nil }
+                }
+                write(try await request.value)
+                return
+            }
+            if CommandLine.arguments.dropFirst().first == "--status" {
+                write(try sharedStatus())
+                return
+            }
             let session = try SessionLock()
             defer { withExtendedLifetime(session) {} }
             if CommandLine.arguments.dropFirst().first == "--session" {

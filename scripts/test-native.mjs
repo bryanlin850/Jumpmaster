@@ -14,7 +14,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'jumpmaster-verify-'))
 const clients = []
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: scratch, encoding: 'utf8' })
 async function connect(transport) {
-  const client = new Client({ name: 'jumpmaster-check', version: '1.4.0' })
+  const client = new Client({ name: 'jumpmaster-check', version: '1.5.0' })
   clients.push(client)
   await client.connect(transport)
   return client
@@ -24,6 +24,12 @@ try {
   run('xcrun', ['swiftc', ...['../tests/OverlayCheck.swift', '../src/Overlay.swift'].map(
     p => fileURLToPath(new URL(p, import.meta.url))), '-o', check])
   console.log(run(check, []).trim())
+  const recovery = join(scratch, 'recovery-check')
+  run('xcrun', ['swiftc', '-D', 'JUMPMASTER_NATIVE', '-warnings-as-errors',
+    ...['../tests/RecoveryCheck.swift', '../src/Bridge.swift', '../src/Session.swift', '../src/Recovery.swift',
+      '../src/Composer.swift', '../src/Overlay.swift', '../src/Dismiss.swift'].map(
+        p => fileURLToPath(new URL(p, import.meta.url))), '-o', recovery])
+  console.log(run(recovery, []).trim())
   const settings = JSON.parse(readFileSync(new URL('mcp.json', release))).mcpServers.jumpmaster
   const app = dirname(dirname(dirname(settings.command)))
   const bundle = join(scratch, 'Jumpmaster.app')
@@ -56,15 +62,19 @@ try {
     await client.ping()
     const list = await client.listTools()
     assert.deepEqual(list.tools.map(tool => tool.name).sort(),
-      ['dismiss', 'hide', 'open', 'read', 'run', 'status', 'steer', 'stop', 'wait'].map(action => 'jumpmaster_' + action))
+      ['dismiss', 'hide', 'open', 'read', 'reset', 'run', 'status', 'steer', 'stop', 'wait'].map(action => 'jumpmaster_' + action))
     assert.deepEqual(list.tools, JSON.parse(JSON.stringify(expected.tools)))
     const call = (name, args) => client.callTool({ name: 'jumpmaster_' + name, arguments: args })
     const status = await call('status', {})
     assert.ok(!status.isError)
     assert.equal(status.structuredContent.state.installed, true)
+    assert.ok(status.structuredContent.reservation)
+    assert.deepEqual(status.structuredContent.state.notices, [])
+    assert.equal(status.structuredContent.task, undefined)
     assert.equal(Object.hasOwn(status.structuredContent.state, 'draft'), false)
     assert.deepEqual(status.structuredContent, JSON.parse(status.content[0].text))
     for (const [name, args] of [
+      ['reset', {}], ['reset', { action: 'force' }], ['reset', { action: 'restart_idle', approved: true }],
       ['hide', { force: true }], ['dismiss', {}], ['dismiss', { message_id: 'abc' }],
       ['dismiss', { message_id: 'a'.repeat(24), x: 1 }], ['dismiss', { message_id: 123 }],
       ['stop', {}], ['steer', { instruction: 'x' }], ['wait', {}], ['status', { run_id: 2 }],

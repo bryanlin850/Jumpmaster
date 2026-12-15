@@ -34,9 +34,9 @@ Ask the AI to run this first check.
 
 > Call jumpmaster_status. Confirm that installed, accessibility and screenRecording are true and locked is false. If they are, use jumpmaster_run to display READY 742 in Skydive without taking any other action. Report exactly which new text you observed.
 
-A visible answer can be missed or misread. Use `jumpmaster_read` to inspect the current overlay, or request `include_images` to see a cropped image. Do not repeat an unconfirmed command blindly. See [the nine tools](README.md#tools) for steering, waiting and stopping. See [cleaning up the screen](README.md#cleaning-up-the-screen) to hide the panel temporarily or close a single reply. Press Escape twice to stop Skydive manually.
+A visible answer can be missed or misread. Use `jumpmaster_read` to inspect the current overlay, or request `include_images` to see a cropped image. Do not repeat an unconfirmed command blindly. See [the ten tools](README.md#tools) for steering, waiting and stopping. See [cleaning up the screen](README.md#cleaning-up-the-screen) to hide the panel temporarily or close a single reply. Press Escape twice to stop Skydive manually.
 
-Version 1.4 adds [exclusive access for active tasks](README.md#one-caller-at-a-time). After updating Jumpmaster.app, reconnect any existing clients so they discover the new tools. Claude Desktop’s existing native extension loads the app on each connection. If necessary, switch that extension off and back on.
+Version 1.5 adds [shared status and human-approved recovery](README.md#shared-status-and-recovery) while preserving [exclusive control](README.md#one-caller-at-a-time). After updating Jumpmaster.app, reconnect any existing clients so they discover the new tools. Claude Desktop’s existing native extension loads the app on each connection. If necessary, switch that extension off and back on.
 
 ## What runs on your Mac
 
@@ -47,7 +47,7 @@ Version 1.4 adds [exclusive access for active tasks](README.md#one-caller-at-a-t
 
 ## Local development
 
-Install Xcode command-line tools and Node with npm for building and running the test client. The build exports the nine MCP schemas from the existing SDK implementation and SQL from the preview. The compiled Mac application runs using system frameworks.
+Install Xcode command-line tools and Node with npm for building and running the test client. The build exports the ten MCP schemas from the existing SDK implementation and SQL from the preview. The compiled Mac application runs using system frameworks.
 
 ```sh
 npm ci --ignore-scripts
@@ -65,6 +65,8 @@ npm run test:native
 The local build prepared on this Mac uses Apple Development signing and has not been notarized for public distribution. The Claude extension is a separate unsigned local bundle. The verification script checks signatures, tests the generated client config and extracted extension, uses the Claude launcher when present, and checks argument validation without issuing a desktop instruction.
 
 After building both Node variants with `npm run build` and `npm run build:preview`, use `npm run session-test` to verify lock contention across four connections without submitting a task. Add `-- --live` to send a text-only request, verify exclusion after timeout, and remove only the test reply. Add `--disconnect` to that live test to verify that a disconnected client leaves its running task protected. The Mac needs an idle, visible text composer.
+
+With the idle composer visible, `npm run reset-test` checks the refusal of a nonexistent orphan and invalid approval parameters. Add `-- --restart` only if you want the real Mac confirmation. The test checks for an empty panel with no visible overlays and never presses an approval button. A real restart requires a person at the Mac.
 
 For a live test using the installed app’s own permissions, use the following commands. These submit real Skydive requests. The stop test requires the optional monitor to be enabled and should run only on an idle Mac.
 

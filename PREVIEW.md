@@ -1,6 +1,6 @@
 # Jumpmaster task monitor preview
 
-Version 1.4.0-preview.1 adds optional, read-only task tracking to the same nine tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
+Version 1.5.0-preview.1 adds optional, read-only task tracking to the same ten tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
 
 ## Try it in the native app
 
@@ -14,7 +14,7 @@ For a regular Claude Desktop test, leave the installed extension enabled and ask
 - **Claude Desktop** — Disable the stable extension before opening [the unsigned preview bundle](dist/preview/jumpmaster-mcp-preview.mcpb). Switch the extensions back to return to the stable version.
 - **Other clients** — Use the stdio command in [the preview configuration](dist/preview/mcp.json). Keep this folder in place.
 
-Call `jumpmaster_status`. An available monitor reports `task_monitor: "available"`. When the database is unavailable it reports `ui_fallback`. A readable database does not guarantee a match for every request. Ask for a short answer in Skydive's overlay. Use `jumpmaster_wait` on the same connection if the request timed out.
+Call `jumpmaster_status`. An available monitor reports `task_monitor: "available"`. When the database is unavailable it reports `ui_fallback`. A readable database does not guarantee a match for every request. Ask for a short answer in Skydive's overlay. Use `jumpmaster_wait` with your latest `run_id` on the same connection if the request timed out. Shared status works without the monitor. To see the matched task, send its `run_id` to `jumpmaster_status` on the originating connection.
 
 ## How it works
 

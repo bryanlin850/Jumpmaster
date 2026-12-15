@@ -87,7 +87,7 @@ struct Composer {
     let draft: String?
     let placeholderVisible: Bool
 
-    init() {
+    init(metadataOnly: Bool = false) {
         let proc = app()
         process = proc
         let bundle = (proc?.bundleURL.map { [$0] } ?? locations)
@@ -127,6 +127,7 @@ struct Composer {
             if label == "Working" { working = true }
             if label == "Usage", let text: String = value(node, "AXValue"),
                text.localizedCaseInsensitiveContains("paused") { usagePause = true }
+            if metadataOnly { continue }
             if role == "AXStaticText", value(node, "AXValue") == "Control computer" { placeholder = true }
             if role == "AXStaticText", label != "Usage",
                let text: String = value(node, "AXValue"), !text.isEmpty, text != "Control computer" {
@@ -154,10 +155,11 @@ struct Composer {
         stop = stopIndex.map { buttons[$0].node }
         editor = field
         placeholderVisible = placeholder
-        draft = field.flatMap { value($0, "AXValue") }
+        draft = metadataOnly ? nil : field.flatMap { value($0, "AXValue") }
+        let hasDraft = metadataOnly ? (field.flatMap { value($0, "AXNumberOfCharacters") as Int? } ?? 0) > 0 : draft?.isEmpty == false
         state = State(installed: bundle != nil, version: bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             running: proc != nil, accessibility: ax, screenRecording: screen, locked: locked,
-            composer: mode, activity: activity, hasDraft: draft?.isEmpty == false,
+            composer: mode, activity: activity, hasDraft: hasDraft,
             focused: field.flatMap { value($0, "AXFocused") } ?? false, notices: notices)
     }
 
@@ -248,7 +250,7 @@ struct Composer {
         }
     }
 
-    static func submit(_ instruction: String, steer: Bool) throws -> State {
+    static func submit(_ instruction: String, steer: Bool, session: SessionLock) throws -> State {
         var current = try open()
         try current.ready(steer: steer)
         guard CGPreflightPostEventAccess() else {
@@ -313,6 +315,7 @@ struct Composer {
               let check = filled.editor, CFEqual(check, editor), steer || filled.state.activity == "idle" else {
             throw BridgeError("draft_changed", "The field or activity changed before submission. No Return key was sent. Inspect the composer.")
         }
+        try session.submitting()
         try send(.enter, to: proc)
         for _ in 0..<28 {
             try pause(0.10)
