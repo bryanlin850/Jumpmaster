@@ -1,0 +1,20 @@
+#!/bin/sh
+# jumpmaster-mcp native launcher
+set -eu
+cd /
+case "$#" in
+    0) set -- --connect ;;
+    1) case "$1" in
+        --doctor|--config|--stdio|--connect) ;;
+        *) echo 'Usage: jumpmaster-mcp [--doctor | --config | --stdio]' >&2; exit 2 ;;
+    esac ;;
+    *) echo 'Usage: jumpmaster-mcp [--doctor | --config | --stdio]' >&2; exit 2 ;;
+esac
+for dir in "$HOME/Applications" /Applications; do
+    executable="$dir/Jumpmaster.app/Contents/MacOS/Jumpmaster"
+    if [ -x "$executable" ]; then
+        exec "$executable" "$@"
+    fi
+done
+echo 'Install Jumpmaster.app in ~/Applications or /Applications and reconnect.' >&2
+exit 1
