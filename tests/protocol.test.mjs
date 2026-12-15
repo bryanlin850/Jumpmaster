@@ -79,3 +79,94 @@ test('hide and dismiss are separate, scoped tools with no coordinate input', asy
   assert.equal((await doCall('hide', {})).structuredContent.outcome, 'hidden')
   assert.deepEqual(calls, [['dismiss', { message_id: id }], ['hide', {}]])
 })
+
+const code = result => result.isError && JSON.parse(result.content[0].text).code
+
+test('a pending run excludes other threads on the same MCP connection and only accepts its run_id', async t => {
+  const requests = []
+  const client = await connect(t, async action => {
+    requests.push(action)
+    const activity = action === 'stop' || !requests.includes('run') ? 'idle' : 'working'
+    return { state: { composer: 'text', activity, screenRecording: false } }
+  })
+  const call = (name, args = {}) => client.callTool({ name: 'jumpmaster_' + name, arguments: args })
+  const run = await call('run', { instruction: 'first', wait_seconds: 0 })
+  const { run_id } = run.structuredContent
+  const foreign = 'deadbeef-b2a3-4f09-8051-2cfd30a297be'
+  for (const [name, args] of [
+    ['run', { instruction: 'other', wait_seconds: 0 }], ['open'], ['read'], ['hide'], ['status'],
+    ['dismiss', { message_id: 'f'.repeat(24) }], ['stop', { run_id: foreign }],
+    ['steer', { run_id: foreign, instruction: 'interrupt' }], ['wait', { run_id: foreign }]
+  ]) assert.equal(code(await call(name, args)), 'busy', name)
+  assert.ok(requests.every(a => a === 'status' || a === 'run'))
+  assert.equal(requests.filter(a => a === 'run').length, 1)
+  assert.equal((await call('status', { run_id })).structuredContent.state.activity, 'working')
+  const steer = await call('steer', { run_id, instruction: 'correction', wait_seconds: 0 })
+  const next = steer.structuredContent.run_id
+  assert.notEqual(next, run_id)
+  assert.equal(code(await call('stop', { run_id })), 'busy')
+  assert.equal((await call('stop', { run_id: next })).structuredContent.outcome, 'stop_checked')
+  assert.equal(code(await call('stop', { run_id: next })), 'unknown_run')
+  assert.equal((await call('wait', { run_id: next })).structuredContent.outcome, 'stop_requested')
+  assert.equal((await call('status')).structuredContent.state.composer, 'text')
+})
+
+test('acquisition precedes the first observation and competing requests are never queued', async t => {
+  const started = Promise.withResolvers()
+  const ready = Promise.withResolvers()
+  const requests = []
+  const client = await connect(t, async action => {
+    requests.push(action)
+    started.resolve()
+    await ready.promise
+    return { overlays: [] }
+  })
+  const first = client.callTool({ name: 'jumpmaster_read', arguments: {} })
+  await started.promise
+  const second = await client.callTool({ name: 'jumpmaster_open', arguments: {} })
+  assert.equal(code(second), 'busy')
+  ready.resolve()
+  assert.deepEqual((await first).structuredContent.overlays, [])
+  assert.deepEqual(requests, ['read'])
+})
+
+test('early acknowledgment observes to completion, caches the reply and releases while connected', async t => {
+  let active = false
+  let reads = 0
+  const client = await connect(t, async action => {
+    if (action === 'run') active = true
+    if (action === 'read') return { overlays: [{ lines: [++reads === 1 ? 'old' : 'answer'] }] }
+    return { state: { composer: 'text', activity: active ? 'working' : 'idle', screenRecording: true } }
+  })
+  const run = await client.callTool({ name: 'jumpmaster_run', arguments: { instruction: 'first', wait_seconds: 0 } })
+  const { run_id } = run.structuredContent
+  active = false
+  for (let i = 0; i < 40 && reads < 2; i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(reads, 2)
+  const status = await client.callTool({ name: 'jumpmaster_status', arguments: {} })
+  assert.equal(status.structuredContent.state.activity, 'idle')
+  const cached = await client.callTool({ name: 'jumpmaster_wait', arguments: { run_id } })
+  assert.deepEqual(cached.structuredContent.new_overlay_text, ['answer'])
+  assert.equal(reads, 2)
+})
+
+test('a usage pause keeps a run reserved and never triggers Continue', async t => {
+  let phase = 'idle'
+  const requests = []
+  const client = await connect(t, async action => {
+    requests.push(action)
+    if (action === 'run') phase = 'usage_paused'
+    return { state: { composer: 'text', activity: phase, screenRecording: false } }
+  })
+  const call = (name, args = {}) => client.callTool({ name: 'jumpmaster_' + name, arguments: args })
+  const result = await call('run', { instruction: 'pause' })
+  const { run_id, outcome } = result.structuredContent
+  assert.equal(outcome, 'usage_paused')
+  assert.equal(code(await call('status')), 'busy')
+  assert.equal(code(await call('hide')), 'busy')
+  assert.equal((await call('wait', { run_id })).structuredContent.outcome, 'usage_paused')
+  phase = 'idle'
+  assert.equal((await call('wait', { run_id })).structuredContent.outcome, 'idle')
+  assert.ok(requests.every(a => a === 'status' || a === 'run'))
+  assert.equal((await call('status')).structuredContent.state.activity, 'idle')
+})

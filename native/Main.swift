@@ -46,7 +46,12 @@ import Cocoa
                 let out = FileHandle.standardOutput
                 try out.write(contentsOf: Data([10]))
                 if checkOnly {
-                    var report = try JSONSerialization.data(withJSONObject: Pilot().status(), options: .prettyPrinted)
+                    let status: Object
+                    do {
+                        let session = try SessionLock()
+                        status = try withExtendedLifetime(session) { try Pilot().status() }
+                    } catch let error as BridgeError { status = ["error": try asObject(error)] }
+                    var report = try JSONSerialization.data(withJSONObject: status, options: .prettyPrinted)
                     report.append(10)
                     try out.write(contentsOf: report)
                 } else {

@@ -142,5 +142,5 @@ test('pending rows prevent a premature idle report', async t => {
   const r = await ctl.submit('run', input)
   assert.equal(r.outcome, 'timeout')
   assert.equal(r.task.state, 'pending')
-  assert.deepEqual(calls, ['status', 'read', 'run'])
+  assert.deepEqual(calls, ['status', 'read', 'run', 'status'])
 })

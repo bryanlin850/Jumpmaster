@@ -27,10 +27,40 @@ func asObject(_ value: some Encodable) throws -> Object {
     }
 
     private var last: Run?
-    private var writing = false
-    private var watching = 0
-    private var cleaning = false
-    private var stopRequested = false
+    private var session: SessionLock?
+    private var occupied = false
+    private var monitor: Task<Void, Never>?
+    private var pending: Run? {
+        guard let run = last, !run.stopped, run.done == nil else { return nil }
+        return run
+    }
+
+    // If MCP returns early, retain the lock and finish the same observation
+    // in the background. A foreground owner can take over the observation.
+    private func resumeOrRelease(clean: Bool) {
+        guard let run = pending else {
+            if clean { session?.finish() }
+            session = nil
+            return
+        }
+        monitor = Task { [weak self] in
+            guard let self else { return }
+            do {
+                while !Task.isCancelled && pending === run {
+                    let result = try await follow(run, 60)
+                    if result["outcome"] as? String == "usage_paused" {
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                }
+                try Task.checkCancellation()
+                session?.finish()
+            } catch is CancellationError { return }
+            catch { /* Keep the recovery marker on an observation error. */ }
+            session = nil
+            monitor = nil
+        }
+    }
+
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func status() throws -> Object {
@@ -44,11 +74,13 @@ func asObject(_ value: some Encodable) throws -> Object {
     func call(_ name: String, _ args: Object) async throws -> Object {
         let keys: [String]
         switch name {
-        case "jumpmaster_status", "jumpmaster_open", "jumpmaster_stop", "jumpmaster_hide": keys = []
+        case "jumpmaster_status", "jumpmaster_stop": keys = ["run_id"]
+        case "jumpmaster_open", "jumpmaster_hide": keys = []
         case "jumpmaster_dismiss": keys = ["message_id"]
-        case "jumpmaster_read": keys = ["include_images"]
+        case "jumpmaster_read": keys = ["include_images", "run_id"]
         case "jumpmaster_wait": keys = ["run_id", "wait_seconds"]
-        case "jumpmaster_run", "jumpmaster_steer": keys = ["instruction", "wait_seconds"]
+        case "jumpmaster_run": keys = ["instruction", "wait_seconds"]
+        case "jumpmaster_steer": keys = ["instruction", "wait_seconds", "run_id"]
         default: throw BridgeError("unknown_tool", "Unknown Jumpmaster tool.")
         }
         let invalid = BridgeError("invalid_arguments", "Check the tool arguments and allowed ranges.")
@@ -62,18 +94,42 @@ func asObject(_ value: some Encodable) throws -> Object {
         if let value = args["include_images"], CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID() { throw invalid }
         try Task.checkCancellation()
         let action = String(name.dropFirst("jumpmaster_".count))
+        let id = args["run_id"] as? String
+        if args["run_id"] != nil, UUID(uuidString: id ?? "") == nil { throw invalid }
+        if ["stop", "steer", "wait"].contains(action), id == nil { throw invalid }
+        guard !occupied else { throw SessionLock.busy }
+        occupied = true
+        defer { occupied = false }
+        if let active = pending {
+            guard id == active.id else { throw SessionLock.busy }
+            monitor?.cancel()
+            await monitor?.value
+            monitor = nil
+        }
+        if session == nil { session = try SessionLock() }
+        guard let lock = session else { throw SessionLock.busy }
+        var clean = false
+        defer { resumeOrRelease(clean: clean) }
+        try Task.checkCancellation()
+        let missing = BridgeError("unknown_run", "Use the run_id of your own latest task on this connection.")
+        if let id, id != last?.id { throw missing }
+        if ["stop", "steer"].contains(action), pending == nil { throw missing }
+        let result = try await perform(action, args, seconds, lock, invalid, missing)
+        clean = true
+        return result
+    }
+
+    private func perform(_ action: String, _ args: Object, _ seconds: Int, _ lock: SessionLock,
+                         _ invalid: BridgeError, _ missing: BridgeError) async throws -> Object {
         switch action {
         case "status": return try status()
         case "wait":
-            if let id = args["run_id"], UUID(uuidString: id as? String ?? "") == nil { throw invalid }
-            guard let run = last, args["run_id"] == nil || args["run_id"] as? String == run.id else {
-                throw BridgeError("unknown_run", "No matching latest run on this connection. Check status or read the visible reply.")
-            }
+            guard let run = last, args["run_id"] as? String == run.id else { throw missing }
             return try await follow(run, seconds)
         case "run", "steer":
             guard let text = args["instruction"] as? String, text.utf16.count <= 8000,
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.contains("\0") else { throw invalid }
-            let (run, initial) = try await submit(action, text)
+            let (run, initial) = try await submit(action, text, lock)
             if seconds > 0 { return try await follow(run, seconds) }
             var result = run.base
             result["outcome"] = "submitted"
@@ -83,53 +139,44 @@ func asObject(_ value: some Encodable) throws -> Object {
             return result
         case "hide", "dismiss":
             if action == "dismiss", args["message_id"] as? String == nil { throw invalid }
-            guard !writing, watching == 0, !cleaning, last?.track?()?.state != "pending" else {
-                throw BridgeError("busy", "Finish the pending Skydive operation before cleaning up replies.")
-            }
-            cleaning = true
-            defer { cleaning = false }
             return try asObject(await Bridge.handle(Request(action: action, instruction: nil, images: nil,
-                                                            message_id: args["message_id"] as? String)))
+                                                            message_id: args["message_id"] as? String), session: lock))
         case "stop":
-            stopRequested = true
-            let state = try Bridge.exclusive { try Composer().cancel() }
+            let state = try Composer().cancel()
             if last?.done == nil { last?.stopped = true }
             return ["state": try asObject(state), "outcome": "stop_checked",
                     "note": "A stop cannot undo actions already performed."]
         default:
-            return try asObject(await Bridge.handle(Request(action: action, instruction: nil, images: args["include_images"] as? Bool)))
+            return try asObject(await Bridge.handle(Request(action: action, instruction: nil, images: args["include_images"] as? Bool), session: lock))
         }
     }
 
     private func observe() async -> Snapshot {
         do {
-            let result = try await Bridge.handle(Request(action: "read", instruction: nil, images: false))
+            guard let session else { throw SessionLock.busy }
+            let result = try await Bridge.handle(Request(action: "read", instruction: nil, images: false), session: session)
             return (result.overlays?.flatMap(\.lines), nil)
         } catch let error as BridgeError { return (nil, error.message) }
         catch { return (nil, "Could not read the Skydive overlay.") }
     }
 
-    private func submit(_ action: String, _ text: String) async throws -> (Run, State?) {
-        guard !writing, !cleaning else { throw BridgeError("busy", "Another instruction is being submitted.") }
-        writing = true
-        stopRequested = false
-        defer { writing = false }
+    private func submit(_ action: String, _ text: String, _ lock: SessionLock) async throws -> (Run, State?) {
         var current = Composer()
         if current.state.composer != "text" {
-            _ = try Bridge.exclusive { try Composer.open().state }
+            _ = try Composer.open().state
             try await Task.sleep(for: .milliseconds(450))
             current = Composer()
         }
         try current.ready(steer: action == "steer")
         let before = await observe()
         try Task.checkCancellation()
-        guard !stopRequested else { throw BridgeError("cancelled", "Stopped before submitting.") }
         let mark = TaskMonitor()
         let initial: State?
         // The synchronous edit and Return run under the cross-process lock.
         // A short task can disappear before the UI acknowledgment is observed.
         do {
-            initial = try Bridge.exclusive { try Composer.submit(text, steer: action == "steer") }
+            try lock.submitting()
+            initial = try Composer.submit(text, steer: action == "steer")
         } catch let error as BridgeError where error.code == "unconfirmed" {
             guard let track = mark?.track(text), track() != nil else { throw error }
             let run = Run(before, track)
@@ -142,11 +189,10 @@ func asObject(_ value: some Encodable) throws -> Object {
     }
 
     private func follow(_ run: Run, _ seconds: Int) async throws -> Object {
-        watching += 1
-        defer { watching -= 1 }
         let deadline = now + Double(seconds)
         var settled: Double?
         var usingDB = false
+        var nextPauseCheck = now + 2
         while true {
             try Task.checkCancellation()
             if let done = run.done { return done }
@@ -159,6 +205,16 @@ func asObject(_ value: some Encodable) throws -> Object {
             if usingDB != (task != nil) { settled = nil }
             usingDB = task != nil
             let idle: Bool
+            let state: State?
+            if task == nil || (task?.state == "pending" && now >= nextPauseCheck) {
+                state = Composer().state
+                nextPauseCheck = now + 2
+            } else { state = nil }
+            if state?.activity == "usage_paused" {
+                result["outcome"] = "usage_paused"
+                result["note"] = "Skydive needs your usage decision on this Mac. The task is still reserved. Resume manually, then wait with this run_id."
+                return result
+            }
             if let task {
                 result["task"] = task.json
                 idle = task.state == "done"
@@ -169,7 +225,7 @@ func asObject(_ value: some Encodable) throws -> Object {
                     return result
                 }
             } else {
-                let state = Composer().state
+                let state = state ?? Composer().state
                 result["state"] = try asObject(state)
                 idle = state.activity == "idle"
             }

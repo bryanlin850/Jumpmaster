@@ -147,18 +147,24 @@ export class Controller {
       if (run !== this.last) return { ...base, outcome: 'superseded' }
     }
     let settledSince, source
+    let nextPauseCheck = this.now() + 2000
     for (;;) {
       signal?.throwIfAborted()
       if (interrupted()) return interrupted()
       const task = run.track?.()
       let state
-      if (!task) {
+      if (!task || (task.state === 'pending' && this.now() >= nextPauseCheck)) {
         try {
           state = (await this.call('status')).state
+          nextPauseCheck = this.now() + 2000
         } catch (error) {
           return { ...base, outcome: 'unknown', warning: error.message }
         }
         if (interrupted()) return interrupted()
+      }
+      if (state?.activity === 'usage_paused') {
+        return { ...base, outcome: 'usage_paused',
+          note: 'Skydive needs your usage decision on this Mac. The task is still reserved. Resume manually, then wait with this run_id.' }
       }
       if (task?.state === 'done' && (task.reason || task.newer_task)) {
         return run.done = { ...base, task, outcome: task.reason === 'paused' ? 'paused' : 'ended',

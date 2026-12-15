@@ -14,7 +14,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'jumpmaster-verify-'))
 const clients = []
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: scratch, encoding: 'utf8' })
 async function connect(transport) {
-  const client = new Client({ name: 'jumpmaster-check', version: '1.3.0' })
+  const client = new Client({ name: 'jumpmaster-check', version: '1.4.0' })
   clients.push(client)
   await client.connect(transport)
   return client
@@ -47,7 +47,9 @@ try {
   const [a, b] = InMemoryTransport.createLinkedPair()
   await createServer().connect(a)
   const expected = await (await connect(b)).listTools()
-  const result = await Promise.all([settings, viaClaude].map(async (options, index) => {
+  // Keep both clients connected. Tool calls themselves now require exclusive access.
+  const result = []
+  for (const [index, options] of [settings, viaClaude].entries()) {
     const client = await connect(new StdioClientTransport({ ...options, cwd: '/' }))
     assert.equal(client.getServerVersion().name, manifest.name)
     assert.equal(client.getServerVersion().version, manifest.version)
@@ -65,6 +67,7 @@ try {
     for (const [name, args] of [
       ['hide', { force: true }], ['dismiss', {}], ['dismiss', { message_id: 'abc' }],
       ['dismiss', { message_id: 'a'.repeat(24), x: 1 }], ['dismiss', { message_id: 123 }],
+      ['stop', {}], ['steer', { instruction: 'x' }], ['wait', {}], ['status', { run_id: 2 }],
       ['run', {}], ['run', { instruction: ' ' }], ['steer', { instruction: '\0' }],
       ['run', { instruction: 'x'.repeat(8001) }], ['read', { include_images: 0 }],
       ['wait', { wait_seconds: true }], ['wait', { wait_seconds: 0 }], ['wait', { wait_seconds: 1.5 }],
@@ -74,7 +77,7 @@ try {
       assert.equal(failure.isError, true)
       assert.equal(JSON.parse(failure.content[0].text).code, 'invalid_arguments')
     }
-    const missing = await call('wait', { wait_seconds: 1 })
+    const missing = await call('wait', { wait_seconds: 1, run_id: 'deadbeef-b2a3-4f09-8051-2cfd30a297be' })
     assert.equal(JSON.parse(missing.content[0].text).code, 'unknown_run')
     const { accessibility, screenRecording } = status.structuredContent.state
     if (!screenRecording) {
@@ -83,8 +86,8 @@ try {
     }
     console.log(index ? (existsSync(helper) ? 'Claude launcher and MCPB' : 'MCPB') : 'Config',
       list.tools.length, 'tools', { accessibility, screenRecording })
-    return { accessibility, screenRecording }
-  }))
+    result.push({ accessibility, screenRecording })
+  }
   assert.deepEqual(result[0], result[1])
   const { state } = JSON.parse(run(settings.command, ['--doctor']))
   assert.equal(result[0].accessibility, state.accessibility)

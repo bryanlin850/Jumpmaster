@@ -1,6 +1,6 @@
 # Jumpmaster task monitor preview
 
-Version 1.3.0-preview.1 adds optional, read-only task tracking to the same nine tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
+Version 1.4.0-preview.1 adds optional, read-only task tracking to the same nine tools. It is a local experiment on Skydive 26.1213.1002518, with no cloud endpoint or new sign-in.
 
 ## Try it in the native app
 
@@ -20,17 +20,18 @@ Call `jumpmaster_status`. An available monitor reports `task_monitor: "available
 
 The preview takes a database checkpoint immediately before sending the instruction through the existing helper. It considers only newer typed tasks in a short submission window with the exact same instruction. It matches inside SQLite, pins the row and submission ID, and rejects ambiguous matches. Each read opens the database in read-only mode with query-only enabled. It skips multiple profiles, symlinks at the profile and file level, unsupported runtimes and unusable stores. The MCP client cannot submit arbitrary SQL, look up unrelated task IDs, or request stored prompts.
 
-While a match exists, the monitor waits on the task record and avoids polling the composer. A matching record can also confirm that a fast request reached Skydive if the UI acknowledgment was missed. The server never repeats the action automatically. Without a match the original UI path remains in use.
+While a match exists, the monitor waits on the task record and checks the composer periodically for a usage pause. A matching record can also confirm that a fast request reached Skydive if the UI acknowledgment was missed. The server never repeats the action automatically. Without a match the original UI path remains in use.
 
 | Result | Interpretation |
 | --- | --- |
 | `task.state = pending` | The matched row exists and is not yet marked done. |
 | `outcome = ended` | The task record is done. Check the actual result before treating this as success. |
+| `outcome = usage_paused` | The current task is pending a decision in Skydive. The reservation stays active. |
 | `outcome = paused` | Skydive recorded an interruption. The stopped tests had this reason even though the state was done. |
 | `outcome = idle` | The server used the original UI observation. |
 | `task.newer_task = true` | Another task appeared after this one. The preview withholds overlay attribution when this is detected. |
 
-This is correlation, not an official request receipt. Concurrent identical requests could be indistinguishable. Only use one pilot at a time. Text is still sent with Accessibility, cancellation still uses the Stop control, and reading Skydive's reply still requires OCR or an explicitly requested image.
+This is correlation, not an official request receipt. Concurrent identical requests could be indistinguishable. The preview shares the [same exclusive access](README.md#one-caller-at-a-time) as the native and standard builds. Text is still sent with Accessibility, cancellation still uses the Stop control, and reading Skydive's reply still requires OCR or an explicitly requested image.
 
 ## What the investigation established
 

@@ -36,14 +36,14 @@ Ask the AI to run this first check.
 
 A visible answer can be missed or misread. Use `jumpmaster_read` to inspect the current overlay, or request `include_images` to see a cropped image. Do not repeat an unconfirmed command blindly. See [the nine tools](README.md#tools) for steering, waiting and stopping. See [cleaning up the screen](README.md#cleaning-up-the-screen) to hide the panel temporarily or close a single reply. Press Escape twice to stop Skydive manually.
 
-Version 1.3 adds `jumpmaster_hide` and `jumpmaster_dismiss`. After updating Jumpmaster.app, reconnect any existing clients so they discover the new tools. Claude Desktop’s existing native extension loads the app on each connection. If necessary, switch that extension off and back on.
+Version 1.4 adds [exclusive access for active tasks](README.md#one-caller-at-a-time). After updating Jumpmaster.app, reconnect any existing clients so they discover the new tools. Claude Desktop’s existing native extension loads the app on each connection. If necessary, switch that extension off and back on.
 
 ## What runs on your Mac
 
 - The signed app contains the SwiftUI setup window, the MCP server and the Accessibility and OCR code. The setup window may be closed while using the server. Use the configured `--connect` launch path so macOS attributes control and capture to the app across clients.
 - Each connection opens a background instance through Launch Services. The front process connects stdin and stdout with two local pipes in a temporary, user-only directory. It unlinks both names once connected. The app has no listening network port or persistent login service. Disconnecting stops the connection, and a task already submitted to Skydive can continue.
 - Only Skydive annotation windows are selected for OCR. The app uses local Apple Vision text recognition and returns images only when explicitly requested. Neither prompts nor screenshots are recorded by the connector. Skydive and the calling AI have their own data retention and account usage.
-- Skydive’s text panel, activity controls and annotation windows are shared with other clients and manual use. Use one pilot at a time. This implementation depends on the English UI tested with Skydive 26.1213.1002518. It can break when that UI changes. No official delegation API is implied.
+- Skydive’s text panel, activity controls and annotation windows are shared with other clients and manual use. All updated Jumpmaster clients on the same user account share one reservation. This implementation depends on the English UI tested with Skydive 26.1213.1002518. It can break when that UI changes. No official delegation API is implied.
 
 ## Local development
 
@@ -63,6 +63,8 @@ npm run test:native
 ```
 
 The local build prepared on this Mac uses Apple Development signing and has not been notarized for public distribution. The Claude extension is a separate unsigned local bundle. The verification script checks signatures, tests the generated client config and extracted extension, uses the Claude launcher when present, and checks argument validation without issuing a desktop instruction.
+
+After building both Node variants with `npm run build` and `npm run build:preview`, use `npm run session-test` to verify lock contention across four connections without submitting a task. Add `-- --live` to send a text-only request, verify exclusion after timeout, and remove only the test reply. Add `--disconnect` to that live test to verify that a disconnected client leaves its running task protected. The Mac needs an idle, visible text composer.
 
 For a live test using the installed app’s own permissions, use the following commands. These submit real Skydive requests. The stop test requires the optional monitor to be enabled and should run only on an idle Mac.
 

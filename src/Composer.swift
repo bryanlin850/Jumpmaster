@@ -116,6 +116,7 @@ struct Composer {
         var field: AXUIElement?
         var buttons: [(name: String, node: AXUIElement)] = []
         var working = false
+        var usagePause = false
         var placeholder = false
         var notices: [String] = []
         for node in nodes {
@@ -124,6 +125,8 @@ struct Composer {
             if role == "AXTextArea", label == "Instructions" { field = node }
             if role == "AXButton", !label.isEmpty { buttons.append((label, node)) }
             if label == "Working" { working = true }
+            if label == "Usage", let text: String = value(node, "AXValue"),
+               text.localizedCaseInsensitiveContains("paused") { usagePause = true }
             if role == "AXStaticText", value(node, "AXValue") == "Control computer" { placeholder = true }
             if role == "AXStaticText", label != "Usage",
                let text: String = value(node, "AXValue"), !text.isEmpty, text != "Control computer" {
@@ -145,6 +148,9 @@ struct Composer {
             activity = speakIndex < stopIndex ? "working" : "idle"
         }
         if working { activity = "working" }
+        // During a usage pause the mic/stop order looks idle, even though
+        // the same task is still live. Never press Continue automatically.
+        if usagePause || names.contains("Continue") { activity = "usage_paused" }
         stop = stopIndex.map { buttons[$0].node }
         editor = field
         placeholderVisible = placeholder
@@ -169,6 +175,9 @@ struct Composer {
         guard !state.locked else { throw BridgeError("locked", "Unlock the Mac to use Skydive.") }
         guard state.composer != "voice" else {
             throw BridgeError("voice_active", "Switch Skydive to text mode first. The bridge leaves voice sessions alone.")
+        }
+        guard state.activity != "usage_paused" else {
+            throw BridgeError("usage_paused", "Skydive is waiting for a usage decision on this Mac. Leave the current task intact.")
         }
         guard !state.hasDraft else {
             throw BridgeError("draft_present", "The Skydive composer already contains a draft. It was left intact.")
@@ -350,7 +359,7 @@ struct Composer {
     }
 
     func cancel() throws -> State {
-        if !state.accessibility { try preflight() }
+        if !state.accessibility || state.activity == "usage_paused" { try preflight() }
         guard state.composer != "voice" else {
             throw BridgeError("voice_active", "Use Skydive's waveform to end a voice session.")
         }
