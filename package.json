@@ -2,6 +2,8 @@
   "name": "jumpmaster-mcp",
   "version": "1.5.1",
   "private": true,
+  "license": "MIT",
+  "repository": "github:bryanlin850/Jumpmaster",
   "description": "Unofficial local stdio MCP bridge for the Skydive text composer on macOS",
   "type": "module",
   "engines": {

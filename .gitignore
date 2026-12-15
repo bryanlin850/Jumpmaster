@@ -3,3 +3,13 @@ node_modules/
 dist/
 .probe/
 *.log
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.bundle

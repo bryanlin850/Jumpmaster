@@ -4,7 +4,9 @@ Jumpmaster is an unofficial native connector for the Skydive text composer. It r
 
 ## Set up the app
 
-1. Open **Jumpmaster** in your home folder’s **Applications** folder. To reinstall the local build, extract [Jumpmaster-Mac.zip](dist/native/Jumpmaster-Mac.zip) there. Keep the name **Jumpmaster.app**.
+Start with the [source build instructions](README.md#native-mac-app). The installer creates the app and extension on your Mac.
+
+1. Open **Jumpmaster** in your home folder’s **Applications** folder. To reinstall the local build, extract `dist/native/Jumpmaster-Mac.zip` there. Keep the name **Jumpmaster.app**.
 2. Click **Allow…** beside **Accessibility** and enable **Jumpmaster** in System Settings. This lets the app write to the Skydive text composer, submit a request and press Stop.
 3. Repeat for **Screen Recording** to let the app read Skydive replies. You can send instructions without this permission, but automatic reply comparison and image reads will be unavailable.
 4. Reopen the app if macOS requests it. Use Refresh to check access. Reconnect your MCP client after changing permissions.
@@ -14,7 +16,7 @@ Only connect software you trust with control of the signed-in desktop. Keep the 
 
 ## Connect Claude Desktop
 
-Disable the previous **Skydive MCP (Unofficial)** extension in Claude if installed. Click **Install in Claude…** in the setup window, or open [Jumpmaster-MCP.mcpb](dist/native/Jumpmaster-MCP.mcpb) in Claude. Review and accept **Jumpmaster MCP** if you trust it. The extension has its own identifier and contains a launcher plus a manifest. Keep the native app installed in `~/Applications` or `/Applications`. The extension checks the user location first.
+Disable the previous **Skydive MCP (Unofficial)** extension in Claude if installed. Click **Install in Claude…** in the setup window, or open `dist/native/Jumpmaster-MCP.mcpb` in Claude. Review and accept **Jumpmaster MCP** if you trust it. The extension has its own identifier and contains a launcher plus a manifest. Keep the native app installed in `~/Applications` or `/Applications`. The extension checks the user location first.
 
 The native connector requires no Node runtime or separate jumpmaster-bridge helper. Leave their macOS permission settings unchanged. If Claude shows two sets of Skydive tools, disable the older installation before testing.
 
@@ -22,7 +24,7 @@ The native connector requires no Node runtime or separate jumpmaster-bridge help
 
 The native installer also adds `~/.local/bin/jumpmaster-mcp`. Run it without arguments for stdio, or use `jumpmaster-mcp --doctor` to check access. The app uses the identifier `local.jumpmaster.mcp`. On macOS 27.2, look in **Device Control and Data Access** and **Screen & System Audio Recording** for **Jumpmaster.app**. Permissions previously granted to other apps do not carry over.
 
-Use **Copy Config** or [the generated configuration](dist/native/mcp.json). Merge the `jumpmaster` entry with your existing servers. Choose stdio when prompted. The configuration uses the absolute path to the installed app and passes one argument, `--connect`. For clients with separate fields, put the unquoted path in the command field and the argument in the arguments list. To print the configuration again, run the following.
+Use **Copy Config** or the generated `dist/native/mcp.json`. Merge the `jumpmaster` entry with your existing servers. Choose stdio when prompted. The configuration uses the absolute path to the installed app and passes one argument, `--connect`. For clients with separate fields, put the unquoted path in the command field and the argument in the arguments list. To print the configuration again, run the following.
 
 ```sh
 "$HOME/Applications/Jumpmaster.app/Contents/MacOS/Jumpmaster" --config
@@ -62,7 +64,7 @@ npm run install:native
 npm run test:native
 ```
 
-The local build prepared on this Mac uses Apple Development signing and has not been notarized for public distribution. The Claude extension is a separate unsigned local bundle. The verification script checks signatures, tests the generated client config and extracted extension, uses the Claude launcher when present, and checks argument validation without issuing a desktop instruction.
+The local build script does not notarize the app. The Claude extension is a separate unsigned local bundle. The verification script checks signatures, tests the generated client config and extracted extension, uses the Claude launcher when present, and checks argument validation without issuing a desktop instruction.
 
 After building both Node variants with `npm run build` and `npm run build:preview`, use `npm run session-test` to verify lock contention across four connections without submitting a task. Add `-- --live` to send a text-only request, verify exclusion after timeout, and remove only the test reply. Add `--disconnect` to that live test to verify that a disconnected client leaves its running task protected. The Mac needs an idle, visible text composer.
 

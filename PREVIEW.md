@@ -8,11 +8,11 @@ Open [Jumpmaster](NATIVE.md), turn on **Track task completion**, and reconnect y
 
 ## Try it separately
 
-For a regular Claude Desktop test, leave the installed extension enabled and ask Claude to call `jumpmaster_status`. To test the experimental version, use one of these options.
+For a regular Claude Desktop test, leave the installed extension enabled and ask Claude to call `jumpmaster_status`. To test the separate preview, run `npm ci --ignore-scripts` and `npm run build:preview` in the project directory, then choose one of these options.
 
 - **Claude Code** — In this project directory, run `claude --strict-mcp-config --mcp-config "$PWD/dist/preview/mcp.json"`. This selects just the preview for that CLI session.
-- **Claude Desktop** — Disable the stable extension before opening [the unsigned preview bundle](dist/preview/jumpmaster-mcp-preview.mcpb). Switch the extensions back to return to the stable version.
-- **Other clients** — Use the stdio command in [the preview configuration](dist/preview/mcp.json). Keep this folder in place.
+- **Claude Desktop** — Disable the stable extension before opening the unsigned bundle `dist/preview/jumpmaster-mcp-preview.mcpb`. Switch the extensions back to return to the stable version.
+- **Other clients** — Use the stdio command in `dist/preview/mcp.json`. Keep this folder in place.
 
 Call `jumpmaster_status`. An available monitor reports `task_monitor: "available"`. When the database is unavailable it reports `ui_fallback`. A readable database does not guarantee a match for every request. Ask for a short answer in Skydive's overlay. Use `jumpmaster_wait` with your latest `run_id` on the same connection if the request timed out. Shared status works without the monitor. To see the matched task, send its `run_id` to `jumpmaster_status` on the originating connection.
 
