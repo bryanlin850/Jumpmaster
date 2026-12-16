@@ -14,7 +14,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'jumpmaster-verify-'))
 const clients = []
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: scratch, encoding: 'utf8' })
 async function connect(transport) {
-  const client = new Client({ name: 'jumpmaster-check', version: '1.6.0' })
+  const client = new Client({ name: 'jumpmaster-check', version: '1.7.0' })
   clients.push(client)
   await client.connect(transport)
   return client
@@ -22,9 +22,8 @@ async function connect(transport) {
 try {
   const clientCheck = join(scratch, 'client-check')
   run('xcrun', ['swiftc', '-warnings-as-errors',
-    ...['../tests/ClientInstallCheck.swift', '../native/ClientInstall.swift'].map(
+    ...['../tests/ClientInstallCheck.swift', '../native/ClientInstall.swift', '../native/ClientLogo.swift'].map(
       p => fileURLToPath(new URL(p, import.meta.url))), '-o', clientCheck])
-  console.log(run(clientCheck, []).trim())
   const check = join(scratch, 'overlay-check')
   run('xcrun', ['swiftc', ...['../tests/OverlayCheck.swift', '../src/Overlay.swift'].map(
     p => fileURLToPath(new URL(p, import.meta.url))), '-o', check])
@@ -43,6 +42,15 @@ try {
   const bundle = join(scratch, 'Jumpmaster.app')
   run('ditto', ['-xk', fileURLToPath(new URL('Jumpmaster-Mac.zip', release)), scratch])
   for (const path of [app, bundle]) run('codesign', ['--verify', '--strict', '--deep', path])
+  const logoPath = path => join(path, 'Contents/Resources/ClientLogos')
+  console.log(run(clientCheck, [logoPath(app), logoPath(bundle)]).trim())
+  const catalogCheck = join(scratch, 'catalog-check')
+  run('xcrun', ['swiftc', '-warnings-as-errors',
+    ...['../tests/ToolCatalogCheck.swift', '../native/ToolCatalog.swift'].map(
+      p => fileURLToPath(new URL(p, import.meta.url))), '-o', catalogCheck])
+  const catalog = join(app, 'Contents/Resources/protocol.json')
+  assert.deepEqual(readFileSync(catalog), readFileSync(join(bundle, 'Contents/Resources/protocol.json')))
+  console.log(run(catalogCheck, [catalog]).trim())
   const extension = fileURLToPath(new URL('Jumpmaster-MCP.mcpb', release))
   assert.deepEqual(readFileSync(extension), readFileSync(join(app, 'Contents/Resources/Jumpmaster-MCP.mcpb')))
   assert.deepEqual(readFileSync(settings.command), readFileSync(join(bundle, 'Contents/MacOS/Jumpmaster')))
@@ -63,6 +71,7 @@ try {
   const [a, b] = InMemoryTransport.createLinkedPair()
   await createServer().connect(a)
   const expected = await (await connect(b)).listTools()
+  assert.deepEqual(JSON.parse(readFileSync(catalog, 'utf8')).tools, JSON.parse(JSON.stringify(expected.tools)))
   // Keep both clients connected. Tool calls themselves now require exclusive access.
   const result = []
   for (const [index, options] of [settings, viaClaude].entries()) {

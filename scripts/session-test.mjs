@@ -20,7 +20,7 @@ async function connect(options) {
   const client = new Client({ name: 'jumpmaster-session-test', version: '1' })
   clients.push(client)
   await client.connect(new StdioClientTransport({ ...options, cwd: '/' }))
-  assert.match(client.getServerVersion().version, /^1\.6\./)
+  assert.match(client.getServerVersion().version, /^1\.7\./)
   return client
 }
 const call = (client, action, args = {}) => client.callTool({ name: 'jumpmaster_' + action, arguments: args })

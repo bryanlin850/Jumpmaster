@@ -2,6 +2,14 @@ import AppKit
 
 @main enum ClientInstallCheck {
     static func main() async throws {
+        let logos = [ClientLogo.claudeDesktop] + LocalClient.allCases.map(\.logo)
+        precondition(logos.count == 7 && Set(logos).count == logos.count)
+        for directory in CommandLine.arguments.dropFirst() {
+            for logo in logos {
+                let path = URL(filePath: directory).appending(path: logo.rawValue + ".png")
+                precondition(NSImage(contentsOf: path)?.isValid == true, "Missing logo for " + logo.rawValue)
+            }
+        }
         let root = FileManager.default.temporaryDirectory.appending(path: "client-check-" + UUID().uuidString)
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -61,6 +69,6 @@ import AppKit
                 print(client.rawValue, "install link decoded. Expected handler available:", receiver == client.bundleID)
             }
         }
-        print("Verified client arguments, quoting, duplicate prevention and editor links.")
+        print("Verified seven distinct client logos, client arguments, quoting, duplicate prevention and editor links.")
     }
 }

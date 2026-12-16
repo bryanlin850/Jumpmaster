@@ -14,15 +14,19 @@ Start with the [source build instructions](README.md#native-mac-app). The instal
 
 Only connect software you trust with control of the signed-in desktop. Keep the client’s tool approvals enabled. The MCP connection has real access to other applications through Skydive. macOS grants access to the app as a whole. Any local client able to run this connector can use its tools. The connector does not authenticate each client separately.
 
+## Explore the tools
+
+Select **View MCP Tools** at the top of the setup window or press **⇧⌘T**. Choose a tool under Tasks, Replies or Session. Search by tool name, description or parameter. Each entry explains what the tool does, which parameters are required, whether Jumpmaster asks for approval, and how to ask an assistant to use it. **Copy** copies the example without running anything.
+
 ## Connect Claude Desktop
 
-Disable the previous **Skydive MCP (Unofficial)** extension in Claude if installed. Click **Install in Claude…** in the setup window, or open `dist/native/Jumpmaster-MCP.mcpb` in Claude. Review and accept **Jumpmaster MCP** if you trust it. The extension has its own identifier and contains a launcher plus a manifest. Keep the native app installed in `~/Applications` or `/Applications`. The extension checks the user location first.
+Disable the previous **Skydive MCP (Unofficial)** extension in Claude if installed. Click **Install in Claude Desktop…** in the setup window, or open `dist/native/Jumpmaster-MCP.mcpb` in Claude. Review and accept **Jumpmaster MCP** if you trust it. The extension has its own identifier and contains a launcher plus a manifest. Keep the native app installed in `~/Applications` or `/Applications`. The extension checks the user location first.
 
 The native connector requires no Node runtime or separate jumpmaster-bridge helper. Leave their macOS permission settings unchanged. If Claude shows two sets of Skydive tools, disable the older installation before testing.
 
 ## Connect another local client
 
-In Jumpmaster 1.6 or later, open **Add to…** and choose one client. Review the program and the absolute path before continuing. The command-line options register a user-level stdio server using the selected client’s installed CLI. For the editors, Jumpmaster opens an installation link in the matching app. Accept any install prompt yourself. Keep tool approvals on.
+In Jumpmaster 1.7, select the client’s logo and name under **Connect a client**. On 1.6, use the **Add to…** menu. Review the program and the absolute path before continuing. The command-line options register a user-level stdio server using the selected client’s installed CLI. For the editors, Jumpmaster opens an installation link in the matching app. Accept any install prompt yourself. Keep tool approvals on.
 
 | Client and setup reference | After installation | Disconnect |
 | --- | --- | --- |

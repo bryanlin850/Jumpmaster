@@ -10,6 +10,16 @@ struct SetupApp: App {
         .windowResizability(.contentSize)
         .defaultPosition(.center)
         .commands { CommandGroup(replacing: .newItem) {} }
+
+        Window("MCP Tools", id: "tools") {
+            ToolBrowser()
+                .frame(minWidth: 730, minHeight: 490)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 820, height: 600)
+        .defaultPosition(.center)
+        .keyboardShortcut("t", modifiers: [.command, .shift])
     }
 }
 
@@ -41,6 +51,7 @@ private struct AccessRow: View {
 }
 
 private struct SetupView: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @SwiftUI.State private var status = Composer().state
     @SwiftUI.State private var selectedClient: LocalClient?
@@ -102,17 +113,28 @@ private struct SetupView: View {
                     .resizable().frame(width: 62, height: 62)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Jumpmaster").font(.system(size: 24, weight: .bold))
-                    Text("Unofficial MCP connector for Skydive").foregroundStyle(.secondary)
+                    Text("Unofficial MCP for Skydive").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(action: refresh) { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .labelStyle(.iconOnly).buttonStyle(.bordered).help("Check access again")
+                Button {
+                    openWindow(id: "tools")
+                } label: {
+                    Label("View MCP Tools", systemImage: "list.bullet.rectangle")
+                }
+                .controlSize(.large)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Access on this Mac").font(.headline)
+                HStack {
+                    Text("Access on this Mac").font(.headline)
+                    Spacer()
+                    Button(action: refresh) { Label("Refresh", systemImage: "arrow.clockwise") }
+                        .labelStyle(.iconOnly).buttonStyle(.bordered).help("Check access again")
+                }
                 access
-                Text("Enable Jumpmaster in System Settings, then reopen the app and reconnect your client.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !status.accessibility || !status.screenRecording {
+                    Text("Enable Jumpmaster in System Settings, then reopen the app and reconnect your client.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -125,20 +147,9 @@ private struct SetupView: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("Connect a client").font(.headline)
-                Text("Only connect clients you trust to control this Mac. Use one connection per client.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Button(action: connectClaude) {
-                        Label("Install in Claude…", systemImage: "arrow.up.forward.app")
-                    }.buttonStyle(.borderedProminent)
-                    Menu("Add to…") {
-                        ForEach(LocalClient.allCases) { client in
-                            Button(client.rawValue) { selectedClient = client }
-                        }
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("Add to another client")
+                HStack {
+                    Text("Connect a client").font(.headline)
+                    Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(Main.config(), forType: .string)
@@ -148,7 +159,35 @@ private struct SetupView: View {
                     .task(id: copied) {
                         if copied { try? await Task.sleep(for: .seconds(2)); copied = false }
                     }
-                }.controlSize(.large).padding(.top, 5)
+                }
+                Text("Only connect clients you trust to control this Mac. Use one connection per client.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(action: connectClaude) {
+                    HStack(spacing: 8) {
+                        ClientLogo.claudeDesktop.frame(width: 20, height: 20)
+                        Text("Install in Claude Desktop…").fontWeight(.medium)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .help("Install the Jumpmaster extension in Claude Desktop")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(LocalClient.allCases) { client in
+                        Button {
+                            selectedClient = client
+                        } label: {
+                            HStack(spacing: 7) {
+                                client.logo.frame(width: 18, height: 18)
+                                Text(client.rawValue)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .help("Review setup for \(client.rawValue)")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
             }
         }
         .frame(width: 470, alignment: .leading)

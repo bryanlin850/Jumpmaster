@@ -59,7 +59,10 @@ struct ClientSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add to \(plan.client.rawValue)").font(.title2.bold())
+            HStack(spacing: 10) {
+                plan.client.logo.frame(width: 28, height: 28)
+                Text("Add to \(plan.client.rawValue)").font(.title2.bold())
+            }
             Text("This gives the client access to your signed-in Mac through Skydive. Only add a client you trust.")
             Text(message).foregroundStyle(.secondary).textSelection(.enabled)
             Text(plan.manual)

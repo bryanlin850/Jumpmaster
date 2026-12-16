@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "jumpmaster-mcp-node",
   "display_name": "Jumpmaster MCP (Node)",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Unofficial connector for Skydive. Send instructions, steer a task, read replies and stop it.",
   "long_description": "Local stdio bridge to the signed-in Skydive app on Apple silicon. This gives an AI client real desktop control through Skydive. Only enable it for a trusted client. Requires macOS Accessibility and, for reply OCR, Screen Recording permission. No API key or network listener.",
   "author": { "name": "Jumpmaster local build" },

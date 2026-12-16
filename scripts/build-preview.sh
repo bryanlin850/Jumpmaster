@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const manifest = JSON.parse(readFileSync('manifest.json'))
 manifest.name = 'jumpmaster-mcp-preview'
 manifest.display_name = 'Jumpmaster MCP (Task Monitor Preview)'
-manifest.version = '1.6.0-preview.1'
+manifest.version = '1.7.0-preview.1'
 manifest.long_description += ' Experimental read-only access to local Skydive task metadata for matching submissions. Disable the standard extension before testing this one.'
 writeFileSync('dist/preview/manifest.json', JSON.stringify(manifest, null, 2))
 JS
