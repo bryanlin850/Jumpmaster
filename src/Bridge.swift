@@ -5,12 +5,15 @@ struct Request: Decodable {
     let instruction: String?
     let images: Bool?
     var message_id: String? = nil
+    var verify_input: Bool? = nil
+    var draft: String? = nil
 }
 
 struct Result: Encodable {
     var state: State?
     var reservation: Reservation?
     var outcome: String?
+    var submitted: Bool?
     var message_id: String?
     var overlays: [Overlay]?
     var error: BridgeError?
@@ -48,7 +51,20 @@ struct Bridge {
             guard let pid = current.process?.processIdentifier else { return Result(overlays: []) }
             return Result(overlays: try await readOverlays(pid: pid, images: input.images ?? false))
         case "open":
-            return Result(state: try Composer.open().state)
+            if let text = input.draft {
+                guard input.verify_input != true, text.utf16.count <= 8000,
+                      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.contains("\0") else {
+                    throw BridgeError("invalid_arguments", "Provide one nonblank draft of up to 8000 characters without verify_input.")
+                }
+                let filled = try Composer.open().prepareDraft(text)
+                return Result(state: filled.state, outcome: "draft_ready", submitted: false)
+            }
+            let current = try Composer.open()
+            if input.verify_input == true {
+                let idle = try current.settledEditor()
+                return Result(state: try idle.prepareInput(steer: false).state, outcome: "input_verified")
+            }
+            return Result(state: current.state)
         case "dismiss":
             guard let id = input.message_id, id.utf8.count == 24, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
                 throw BridgeError("invalid_arguments", "Use one message_id from jumpmaster_read.")

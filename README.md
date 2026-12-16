@@ -66,7 +66,7 @@ For routine work, the client can use this guidance.
 | Tool | What it does |
 | --- | --- |
 | `jumpmaster_status` | Checks installation, permissions, activity and the shared reservation. No arguments are needed. Only your own latest `run_id` can request extra task monitor details. |
-| `jumpmaster_open` | Opens the text composer. Returns an error for a detected voice session, existing draft or missing setup. |
+| `jumpmaster_open` | Opens the text composer. Optionally pass `verify_input: true` to check the keyboard or `draft` to prepare text for manual review. Leaves existing drafts alone. |
 | `jumpmaster_run` | Takes `instruction` and optional `wait_seconds`. Opens the composer if needed. Refuses a normal request while Skydive appears busy. |
 | `jumpmaster_steer` | Steers your own pending task. Include its `run_id` with the new instruction. Use the new ID for subsequent calls. |
 | `jumpmaster_wait` | Waits on your latest request in this connection. Requires its `run_id` and accepts optional `wait_seconds`. |
@@ -130,13 +130,21 @@ Jumpmaster leaves replies visible by default. Try “Hide the Skydive overlays f
 - Dismissal briefly moves the pointer over the identified text to reveal Skydive’s **Erase this drawing** control. It checks the button, idle composer and snapshot before pressing and compares the remaining text afterward. It restores the pointer if you have not moved it. Leave the pointer still during dismissal. A stale ID or uncertain target fails without a fallback click. If the result is `dismiss_unconfirmed`, check the screen before taking further action.
 - Both tools operate on the shared Skydive UI. They leave active work, voice sessions and drafts alone. Neither tool edits the local task database.
 
+## When the cursor is visible but the field ignores input
+
+Reopening the composer shows the panel in the same Skydive process. Jumpmaster tries to restore focus there before a run. It checks the editor and its window, then waits for delayed updates. If an empty idle editor still ignores focus requests, Jumpmaster briefly gives an empty, nonactivating Mac panel keyboard focus, releases it immediately, and requests focus again on the same Skydive field. It verifies that a temporary space reaches that exact editor and that deleting it restores the placeholder. This can take a few seconds while Skydive’s controls settle. It never restarts Skydive automatically.
+
+- To check readiness without submitting anything, ask your assistant to call `jumpmaster_open` with `{"verify_input":true}`. Look for `input_verified`. The `focused` flag in shared status is only a snapshot of what Accessibility reports.
+- If manual typing works, you can ask for `jumpmaster_open` with `{"draft":"Calculate 173 times 19 and display the result."}`. This writes the text directly into the empty field without pressing any keys. `draft_ready` and `submitted: false` mean you can review it and press Return yourself or edit or discard it. This creates no run ID. Use shared status and read for manual work.
+- If a check fails, inspect the field for any remaining text. Avoid repeating a task whose submission is uncertain. If the keyboard is still unresponsive, save important replies and drafts before requesting an approved idle restart.
+
 ## Control and privacy
 
 **Only give this server to AI clients you trust to operate the Mac.** Skydive can interact with other apps and accounts. Keep tool approvals enabled for consequential actions. Budget for the signed-in account's Skydive usage. You can take over manually or [press Escape twice within a second](https://learn.chatgpt.com/docs/features/skydive#interrupt-and-steer) to stop Skydive.
 
 Jumpmaster runs without an HTTP listener or ChatGPT credentials. The Node version sends commands to a Swift helper via stdin. The native version runs the Swift controller directly. It uses macOS Accessibility and process-specific keyboard events. It does not paste through the clipboard. The helper uses ScreenCaptureKit on Skydive's annotation windows and performs local Apple Vision OCR in English. Screenshots are returned only on an explicit image request. The bridge does not write prompts, OCR results or screenshots to disk. ChatGPT and the calling client have their own data handling and may retain activity.
 
-The Mac desktop and Skydive session are shared. See [one caller at a time](#one-caller-at-a-time) for how concurrent clients are handled. Voice sessions are left alone. If a focus or draft error occurs, check the visible composer before proceeding. If the cursor is visible and the field still ignores input, save any drafts or replies you need and reopen Skydive once it is idle.
+The Mac desktop and Skydive session are shared. See [one caller at a time](#one-caller-at-a-time) for how concurrent clients are handled. Voice sessions are left alone.
 
 This integration relies on the English UI, accessibility labels and annotation window layout observed in Skydive 26.1213.1002518. An app update may require updating the helper. It does not use a private cloud API.
 
@@ -158,11 +166,12 @@ The install step places the launcher in `~/.local/bin` and its supporting files 
 The default tests run against simulated tool responses. The smoke test connects over real stdio and checks status. The following optional checks use the actual Skydive account and desktop.
 
 ```sh
+npm run smoke -- --focus
 npm run smoke -- --live
 npm run click-test
 ```
 
-The live smoke test requests a random text reply. The click test opens a temporary window, asks Skydive to click a button, and compares the returned OCR text with a random code generated by the button handler. Set `JUMPMASTER_TEST_COMMAND` to the absolute executable path to test a specific installed copy.
+The focus check requires a visible, empty, idle composer. It briefly hides and reopens the panel, verifies keyboard input and checks that the same Skydive process is running. It sends no task. The live smoke test requests a random text reply. The click test opens a temporary window, asks Skydive to click a button, and compares the returned OCR text with a random code generated by the button handler. Set `JUMPMASTER_TEST_COMMAND` to the absolute executable path to test a specific installed copy.
 
 To remove the integration, disconnect the server in the client and remove the installed launcher and supporting directory above. Remove the Claude bundle through Claude if installed. The helper uses `composer.lock` for reservations and `approval.lock` to serialize recovery prompts under `~/Library/Caches/skydive-mcp/`.
 

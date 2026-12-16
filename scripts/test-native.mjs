@@ -29,12 +29,15 @@ try {
   run('xcrun', ['swiftc', ...['../tests/OverlayCheck.swift', '../src/Overlay.swift'].map(
     p => fileURLToPath(new URL(p, import.meta.url))), '-o', check])
   console.log(run(check, []).trim())
-  const recovery = join(scratch, 'recovery-check')
-  run('xcrun', ['swiftc', '-D', 'JUMPMASTER_NATIVE', '-warnings-as-errors',
-    ...['../tests/RecoveryCheck.swift', '../src/Bridge.swift', '../src/Session.swift', '../src/Recovery.swift',
-      '../src/Composer.swift', '../src/Overlay.swift', '../src/Dismiss.swift'].map(
-        p => fileURLToPath(new URL(p, import.meta.url))), '-o', recovery])
-  console.log(run(recovery, []).trim())
+  const bridgeSources = ['Bridge', 'Session', 'Recovery', 'Composer', 'InputCheck', 'Overlay', 'Dismiss']
+    .map(name => fileURLToPath(new URL('../src/' + name + '.swift', import.meta.url)))
+  for (const name of ['FocusCheck', 'RecoveryCheck']) {
+    const executable = join(scratch, name)
+    const source = fileURLToPath(new URL('../tests/' + name + '.swift', import.meta.url))
+    run('xcrun', ['swiftc', '-D', 'JUMPMASTER_NATIVE', '-warnings-as-errors',
+      source, ...bridgeSources, '-o', executable])
+    console.log(run(executable, []).trim())
+  }
   const settings = JSON.parse(readFileSync(new URL('mcp.json', release))).mcpServers.jumpmaster
   const app = dirname(dirname(dirname(settings.command)))
   const bundle = join(scratch, 'Jumpmaster.app')
@@ -82,6 +85,9 @@ try {
     assert.deepEqual(status.structuredContent, JSON.parse(status.content[0].text))
     for (const [name, args] of [
       ['reset', {}], ['reset', { action: 'force' }], ['reset', { action: 'restart_idle', approved: true }],
+      ['open', { verify_input: 1 }], ['open', { verify_input: null }], ['open', { verify_input: 'true' }],
+      ['open', { draft: null }], ['open', { draft: 1 }], ['open', { draft: '  ' }],
+      ['open', { draft: 'test', verify_input: true }], ['open', { draft: 'x'.repeat(8001) }],
       ['hide', { force: true }], ['dismiss', {}], ['dismiss', { message_id: 'abc' }],
       ['dismiss', { message_id: 'a'.repeat(24), x: 1 }], ['dismiss', { message_id: 123 }],
       ['stop', {}], ['steer', { instruction: 'x' }], ['wait', {}], ['status', { run_id: 2 }],

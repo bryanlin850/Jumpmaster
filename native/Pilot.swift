@@ -78,7 +78,8 @@ func asObject(_ value: some Encodable) throws -> Object {
         let keys: [String]
         switch name {
         case "jumpmaster_status", "jumpmaster_stop": keys = ["run_id"]
-        case "jumpmaster_open", "jumpmaster_hide": keys = []
+        case "jumpmaster_open": keys = ["verify_input", "draft"]
+        case "jumpmaster_hide": keys = []
         case "jumpmaster_reset": keys = ["action"]
         case "jumpmaster_dismiss": keys = ["message_id"]
         case "jumpmaster_read": keys = ["include_images", "run_id"]
@@ -95,7 +96,10 @@ func asObject(_ value: some Encodable) throws -> Object {
                   let i = value as? Int, (0...90).contains(i), name != "jumpmaster_wait" || i > 0 else { throw invalid }
             seconds = i
         }
-        if let value = args["include_images"], CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID() { throw invalid }
+        if args["draft"] != nil, !(args["draft"] is String) { throw invalid }
+        for key in ["include_images", "verify_input"] {
+            if let value = args[key], CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID() { throw invalid }
+        }
         try Task.checkCancellation()
         let action = String(name.dropFirst("jumpmaster_".count))
         let id = args["run_id"] as? String
@@ -156,7 +160,9 @@ func asObject(_ value: some Encodable) throws -> Object {
             return ["state": try asObject(state), "outcome": "stop_checked",
                     "note": "A stop cannot undo actions already performed."]
         default:
-            return try asObject(await Bridge.handle(Request(action: action, instruction: nil, images: args["include_images"] as? Bool), session: lock))
+            return try asObject(await Bridge.handle(Request(action: action, instruction: nil, images: args["include_images"] as? Bool,
+                                                            verify_input: args["verify_input"] as? Bool,
+                                                            draft: args["draft"] as? String), session: lock))
         }
     }
 

@@ -25,8 +25,9 @@ export function createServer(testCall, store = undefined) {
   server.server.onclose = () => { void session.close() }
   const run_id = z.string().uuid().describe('The latest run ID returned to this caller on this connection.')
   const wait = z.number().int().min(1).max(90).default(25)
+  const instruction = z.string().min(1).max(8000).refine(s => s.trim() && !s.includes('\0'), 'Enter nonblank instructions without NUL bytes.')
   const submit = {
-    instruction: z.string().min(1).max(8000).refine(s => s.trim() && !s.includes('\0'), 'Enter nonblank instructions without NUL bytes.'),
+    instruction,
     wait_seconds: z.number().int().min(0).max(90).default(25).describe('Seconds to observe after submission. Set 0 for immediate acknowledgment.')
   }
   const add = (name, description, shape, annotations, perform) => {
@@ -59,8 +60,15 @@ export function createServer(testCall, store = undefined) {
   add('reset', 'Only when the person explicitly requests recovery. Show one confirmation dialog on the Mac to stop a disconnected task or gracefully restart an idle text composer. Cannot interrupt a connected owner. Never click approval for the person. No force quit.',
     { action: z.enum(['stop_orphan', 'restart_idle']) },
     { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false })
-  add('open', 'Open the Skydive text composer. Refuses to overwrite drafts or deliberately start voice mode.',
-    {}, { readOnlyHint: false, destructiveHint: false, openWorldHint: true }, () => call('open'))
+  add('open', 'Open the Skydive text composer. On an idle empty field, verify keyboard input OR prepare an unsent draft at the person’s request. Never press Return for them, retry automatically or restart after a failed check.',
+    { verify_input: z.boolean().optional().describe('Request focus and verify a temporary space and its deletion. Default false.'),
+      draft: instruction.optional().describe('Leave this exact text for the person to review and send manually. Incompatible with verify_input=true.') },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true }, args => {
+      if (args.verify_input && args.draft !== undefined) {
+        throw Object.assign(new Error('Choose a keyboard check or a draft.'), { code: 'invalid_arguments' })
+      }
+      return call('open', args)
+    })
   add('run', 'Delegate one authorized computer task to Skydive. Opens the composer if needed. Sends the exact instruction. Ask it to display a brief result. Idle and timeout are observations, not proof of success. Never blindly resubmit.',
     submit, operate, (args, signal) => ctl.submit('run', args, signal))
   add('steer', 'Steer your own pending Skydive task. Pass the current run_id. For subsequent calls use the new ID returned by this tool.',

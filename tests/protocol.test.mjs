@@ -210,3 +210,43 @@ test('reset has two explicit actions, no agent approval or force parameter', asy
   for (const action of ['restart_idle', 'stop_orphan']) assert.equal(code(await reset({ action })), 'approval_required')
   assert.equal(requests.length, 2)
 })
+
+test('open verifies keyboard input only on request and never dispatches a task', async t => {
+  const calls = []
+  const client = await connect(t, (name, args) => {
+    calls.push([name, args])
+    return args.verify_input ? { outcome: 'input_verified' } : { state: { composer: 'text' } }
+  })
+  const open = args => client.callTool({ name: 'jumpmaster_open', arguments: args })
+  for (const verify_input of [null, 1, 'yes']) assert.ok((await open({ verify_input })).isError)
+  assert.equal((await open({})).structuredContent.state.composer, 'text')
+  assert.equal((await open({ verify_input: true })).structuredContent.outcome, 'input_verified')
+  assert.deepEqual(calls, [['open', {}], ['open', { verify_input: true }]])
+})
+
+test('a failed focus check releases the reservation without a retry or reset', async t => {
+  const calls = []
+  const client = await connect(t, (name, args) => {
+    calls.push(name)
+    if (args.verify_input) throw problem('focus', 'No instruction entered.')
+    return { state: { composer: 'text' } }
+  })
+  const open = args => client.callTool({ name: 'jumpmaster_open', arguments: args })
+  assert.equal(code(await open({ verify_input: true })), 'focus')
+  assert.equal((await open({})).structuredContent.state.composer, 'text')
+  assert.deepEqual(calls, ['open', 'open'])
+})
+
+test('manual draft handoff cannot start, monitor or claim a task', async t => {
+  const calls = []
+  const client = await connect(t, (name, args) => {
+    calls.push([name, args])
+    return { outcome: 'draft_ready', submitted: false }
+  })
+  const open = args => client.callTool({ name: 'jumpmaster_open', arguments: args })
+  const draft = 'First line\nReview café 🪂'
+  for (const bad of [null, 1, ' ', 'abc\0', 'x'.repeat(8001)]) assert.ok((await open({ draft: bad })).isError)
+  assert.ok((await open({ draft, verify_input: true })).isError)
+  assert.deepEqual((await open({ draft })).structuredContent, { outcome: 'draft_ready', submitted: false })
+  assert.deepEqual(calls, [['open', { draft }]])
+})
