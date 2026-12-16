@@ -14,12 +14,17 @@ const scratch = mkdtempSync(join(tmpdir(), 'jumpmaster-verify-'))
 const clients = []
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: scratch, encoding: 'utf8' })
 async function connect(transport) {
-  const client = new Client({ name: 'jumpmaster-check', version: '1.5.1' })
+  const client = new Client({ name: 'jumpmaster-check', version: '1.6.0' })
   clients.push(client)
   await client.connect(transport)
   return client
 }
 try {
+  const clientCheck = join(scratch, 'client-check')
+  run('xcrun', ['swiftc', '-warnings-as-errors',
+    ...['../tests/ClientInstallCheck.swift', '../native/ClientInstall.swift'].map(
+      p => fileURLToPath(new URL(p, import.meta.url))), '-o', clientCheck])
+  console.log(run(clientCheck, []).trim())
   const check = join(scratch, 'overlay-check')
   run('xcrun', ['swiftc', ...['../tests/OverlayCheck.swift', '../src/Overlay.swift'].map(
     p => fileURLToPath(new URL(p, import.meta.url))), '-o', check])

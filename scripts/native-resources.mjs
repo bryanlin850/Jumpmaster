@@ -20,6 +20,6 @@ writeFileSync(join(resources, 'match.sql'), match)
 const manifest = JSON.parse(readFileSync('manifest.json'))
 manifest.name = 'jumpmaster-mcp'
 manifest.display_name = 'Jumpmaster MCP'
-manifest.version = '1.5.1'
+manifest.version = '1.6.0'
 manifest.long_description += ' Requires Jumpmaster.app in your Applications folder. Disable the previous unofficial connector before connecting this one.'
 writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest, null, 2))

@@ -43,6 +43,7 @@ private struct AccessRow: View {
 private struct SetupView: View {
     @Environment(\.scenePhase) private var scenePhase
     @SwiftUI.State private var status = Composer().state
+    @SwiftUI.State private var selectedClient: LocalClient?
     @SwiftUI.State private var copied = false
     @SwiftUI.State private var error: String?
     @AppStorage("monitorTasks") private var monitorTasks = false
@@ -125,12 +126,19 @@ private struct SetupView: View {
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Connect a client").font(.headline)
-                Text("Only connect clients you trust to control this Mac. Disable the previous unofficial connector in Claude first.")
+                Text("Only connect clients you trust to control this Mac. Use one connection per client.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button(action: connectClaude) {
                         Label("Install in Claude…", systemImage: "arrow.up.forward.app")
                     }.buttonStyle(.borderedProminent)
+                    Menu("Add to…") {
+                        ForEach(LocalClient.allCases) { client in
+                            Button(client.rawValue) { selectedClient = client }
+                        }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Add to another client")
                     Button {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(Main.config(), forType: .string)
@@ -143,10 +151,11 @@ private struct SetupView: View {
                 }.controlSize(.large).padding(.top, 5)
             }
         }
-        .frame(width: 440, alignment: .leading)
+        .frame(width: 470, alignment: .leading)
         .padding(.horizontal, 26).padding(.top, 15).padding(.bottom, 26)
         .onAppear { NSApplication.shared.activate() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { refresh() } }
+        .sheet(item: $selectedClient) { ClientSheet($0) }
         .alert("Couldn’t open the app", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }

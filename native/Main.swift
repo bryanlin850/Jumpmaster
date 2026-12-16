@@ -1,8 +1,9 @@
 import Cocoa
 
 @main enum Main {
+    static var executable: String { Bundle.main.executableURL?.path ?? CommandLine.arguments[0] }
+
     static func config() -> String {
-        let executable = Bundle.main.executableURL?.path ?? CommandLine.arguments[0]
         let server: Object = ["command": executable, "args": ["--connect"]]
         let config: Object = ["mcpServers": ["jumpmaster": server]]
         let json = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

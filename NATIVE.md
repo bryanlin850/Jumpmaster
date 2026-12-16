@@ -22,6 +22,23 @@ The native connector requires no Node runtime or separate jumpmaster-bridge help
 
 ## Connect another local client
 
+In Jumpmaster 1.6 or later, open **Add to…** and choose one client. Review the program and the absolute path before continuing. The command-line options register a user-level stdio server using the selected client’s installed CLI. For the editors, Jumpmaster opens an installation link in the matching app. Accept any install prompt yourself. Keep tool approvals on.
+
+| Client and setup reference | After installation | Disconnect |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | Reopen the local session and check `codex mcp get jumpmaster` | `codex mcp remove jumpmaster` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Open a fresh session and check `/mcp` | `claude mcp remove --scope user jumpmaster` |
+| [Grok Build CLI](https://docs.grok.com/build/features/mcp-servers) | Run `grok mcp list`. Check inherited Claude or Cursor settings before adding another entry. | `grok mcp remove jumpmaster` for a direct entry, or remove it at the source if inherited |
+| [Cursor](https://cursor.com/docs/context/mcp/install-links) | Check the MCP tools in Cursor Settings | Remove only the jumpmaster entry in the relevant MCP settings |
+| [VS Code](https://code.visualstudio.com/api/extension-guides/ai/mcp) | Run **MCP: List Servers** and check jumpmaster | Remove jumpmaster from the relevant mcp.json servers object |
+| [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | Run `gemini mcp list` | `gemini mcp remove --scope user jumpmaster` |
+
+If the app cannot find the command-line program, use **Copy Command** and run it in a terminal with the intended client profile. **Copy Config** in the editor sheet provides the appropriate JSON shape. A possible duplicate in a known settings file blocks automatic registration. Review alternate profiles, project overrides and inherited entries manually. Client settings remain local. A hosted assistant with only HTTPS integrations cannot launch this app. Avoid pasting the local path or configuration into a public chat.
+
+An accepted command or an opened installer is only the first step. Reconnect the client and confirm that its tool list contains all ten tools. In a new chat, try “Use Skydive to display READY 742 as a text reply and do nothing else. Read back what you saw.” Verify the actual tool call and text. The operation uses the signed-in Skydive account.
+
+### Manual configuration
+
 The native installer also adds `~/.local/bin/jumpmaster-mcp`. Run it without arguments for stdio, or use `jumpmaster-mcp --doctor` to check access. The app uses the identifier `local.jumpmaster.mcp`. On macOS 27.2, look in **Device Control and Data Access** and **Screen & System Audio Recording** for **Jumpmaster.app**. Permissions previously granted to other apps do not carry over.
 
 Use **Copy Config** or the generated `dist/native/mcp.json`. Merge the `jumpmaster` entry with your existing servers. Choose stdio when prompted. The configuration uses the absolute path to the installed app and passes one argument, `--connect`. For clients with separate fields, put the unquoted path in the command field and the argument in the arguments list. To print the configuration again, run the following.

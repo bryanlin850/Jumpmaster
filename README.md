@@ -2,6 +2,12 @@
 
 This unofficial local MCP server sends typed instructions to the **Skydive app bundled with ChatGPT**. Skydive operates the signed-in Mac desktop. The calling AI can steer the task, wait, read the visible answer, close individual replies, hide the panel or stop its own task. Any connected client can inspect shared status and request recovery with your local approval.
 
+## Build your own from a prompt
+
+To have a coding assistant write an independent implementation, open [the single build prompt](BUILD_PROMPT.md) and copy the entire file into a new project on your Mac. No existing Jumpmaster source is needed. The nine phases include setup, all ten tools, client installation and verification. Review the generated source and dependencies before granting permissions. Different assistants can produce different results.
+
+Run `node scripts/prompt-page.mjs` to generate a standalone page with a copy button and an identical plain-text prompt in `dist/`. You can share either `Jumpmaster-Prompt.html` or `Jumpmaster-Prompt.txt` on its own. The page works offline and sends no data.
+
 ## Native Mac app
 
 Jumpmaster gives connected clients control of your signed-in desktop through Skydive. Only connect clients you trust. This independent project is unaffiliated with OpenAI or Anthropic.
@@ -17,7 +23,7 @@ npm run install:native
 open "$HOME/Applications/Jumpmaster.app"
 ```
 
-Follow the [Mac setup guide](NATIVE.md) to grant permissions and connect Claude Desktop or another local MCP client. The build produces the app and Claude extension locally. Use one connection method per client. The [task monitor](PREVIEW.md) is optional.
+Follow the [Mac setup guide](NATIVE.md) to grant permissions. Choose **Install in Claude…** for Claude Desktop or **Add to…** for Codex, Claude Code, Grok Build CLI, Cursor, VS Code or Gemini CLI. The build produces the app and Claude extension locally. Use one connection method per client. The [task monitor](PREVIEW.md) is optional.
 
 The native command is `jumpmaster-mcp`. Use `jumpmaster-mcp --config` to print the configuration or `jumpmaster-mcp --doctor` to check the app’s permissions. The server key is `jumpmaster`. The [ten tools](#tools) use the `jumpmaster_` prefix.
 

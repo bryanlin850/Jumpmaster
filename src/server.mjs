@@ -21,7 +21,7 @@ export function createServer(testCall, store = undefined) {
     : () => new Helper(helper), store, testCall ?? observe)
   const ctl = session.ctl
   const call = (...args) => session.call(...args)
-  const server = new McpServer({ name: store ? 'jumpmaster-mcp-preview' : 'jumpmaster-mcp-node', version: store ? '1.5.1-preview.1' : '1.5.1' }, { instructions })
+  const server = new McpServer({ name: store ? 'jumpmaster-mcp-preview' : 'jumpmaster-mcp-node', version: store ? '1.6.0-preview.1' : '1.6.0' }, { instructions })
   server.server.onclose = () => { void session.close() }
   const run_id = z.string().uuid().describe('The latest run ID returned to this caller on this connection.')
   const wait = z.number().int().min(1).max(90).default(25)
