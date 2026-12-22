@@ -11,22 +11,52 @@ const optional = fn => {
   try { return fn() } catch { return null }
 }
 
+function statKey(info) {
+  return [info.dev, info.ino].join('-')
+}
+
+function regularSidecars(file) {
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      if (!lstatSync(file + suffix).isFile()) return false
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return false
+    }
+  }
+  return true
+}
+
 function database(folder) {
   // Never guess which profile to use, and never follow a profile symlink.
   if (!lstatSync(folder).isDirectory()) return null
   const profiles = readdirSync(folder, { withFileTypes: true }).filter(d => d.isDirectory() || d.isSymbolicLink())
   if (profiles.length !== 1 || !profiles[0].isDirectory()) return null
-  const file = join(folder, profiles[0].name, 'primary.sqlite3')
+  const dir = join(folder, profiles[0].name)
+  const dirStat = lstatSync(dir)
+  if (!dirStat.isDirectory()) return null
+  const file = join(dir, 'primary.sqlite3')
   const stat = lstatSync(file)
-  return stat.isFile() ? { file, key: [stat.dev, stat.ino].join('-') } : null
+  if (!stat.isFile() || !regularSidecars(file)) return null
+  return { file, dir, key: statKey(stat), dirKey: statKey(dirStat) }
+}
+
+function sameSource(source) {
+  const dirStat = lstatSync(source.dir)
+  const fileStat = lstatSync(source.file)
+  return dirStat.isDirectory() && fileStat.isFile() &&
+    statKey(dirStat) === source.dirKey && statKey(fileStat) === source.key &&
+    regularSidecars(source.file)
 }
 
 function query(source, sql, ...args) {
+  if (!sameSource(source)) return null
   const { DatabaseSync } = requireHere('node:sqlite')
   const db = new DatabaseSync(source.file, { readOnly: true, allowExtension: false })
   try {
+    if (!sameSource(source)) return null
     db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=40; PRAGMA temp_store=MEMORY')
-    return db.prepare(sql).all(...args)
+    const rows = db.prepare(sql).all(...args)
+    return sameSource(source) ? rows : null
   } finally {
     db.close()
   }
@@ -66,7 +96,9 @@ export class TaskStore {
     return optional(() => {
       const source = database(this.folder)
       if (!source) return null
-      const [{ last_id: last }] = query(source, checkpoint)
+      const rows = query(source, checkpoint)
+      if (!rows?.length) return null
+      const [{ last_id: last }] = rows
       if (!Number.isSafeInteger(last) || last < 0) return null
       return { key: source.key, last, started: this.clock() }
     })
@@ -83,7 +115,7 @@ export class TaskStore {
       const current = database(this.folder)
       if (!current || current.key !== mark.key) return null
       const rows = query(current, match, mark.last, start, end, instruction)
-      if (rows.length !== 1) return null
+      if (!rows || rows.length !== 1) return null
       const row = rows[0]
       if (!Number.isSafeInteger(row.id) || !row.phase ||
           typeof row.submission !== 'string' || !row.submission) return null

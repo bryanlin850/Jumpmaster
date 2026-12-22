@@ -17,6 +17,11 @@ import Cocoa
         }
     }
 
+    static func pointerMatches(_ a: CGPoint, _ b: CGPoint, tolerance: CGFloat = 1.5) -> Bool {
+        guard a.x.isFinite, a.y.isFinite, b.x.isFinite, b.y.isFinite else { return false }
+        return hypot(a.x - b.x, a.y - b.y) <= tolerance
+    }
+
     private static func pointer() throws -> CGPoint {
         guard let point = CGEvent(source: nil)?.location,
               !CGEventSource.buttonState(.combinedSessionState, button: .left),
@@ -48,20 +53,22 @@ import Cocoa
         var at = start
         defer {
             // Do not fight the user if they took the pointer during the check.
-            if at != start, (try? pointer()) == at { CGWarpMouseCursorPosition(start) }
+            if at != start, let current = try? pointer(), pointerMatches(current, at) {
+                CGWarpMouseCursorPosition(start)
+            }
         }
         var candidate: AXUIElement?
         guard reply.boxes.count <= 32 else { throw uncertain }
         for box in reply.boxes {
             try Task.checkCancellation()
-            guard try pointer() == at else { throw moved }
+            guard pointerMatches(try pointer(), at) else { throw moved }
             let point = CGPoint(x: box.midX.rounded(), y: box.midY.rounded())
             guard !others.contains(where: { $0.boxes.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) })
                 else { throw uncertain }
             guard CGWarpMouseCursorPosition(point) == .success else { throw moved }
             at = point
             try await Task.sleep(for: .milliseconds(candidate == nil ? 300 : 135))
-            guard try pointer() == at else { throw moved }
+            guard pointerMatches(try pointer(), at) else { throw moved }
             let item = try button(pid, reply, others)
             if let candidate, !CFEqual(item, candidate) { throw uncertain }
             candidate = item
@@ -72,7 +79,7 @@ import Cocoa
         let final = try button(pid, reply, others)
         guard let candidate, CFEqual(candidate, final) else { throw uncertain }
         try Task.checkCancellation()
-        guard try pointer() == at else { throw moved }
+        guard pointerMatches(try pointer(), at) else { throw moved }
         try press(final)
     }
 

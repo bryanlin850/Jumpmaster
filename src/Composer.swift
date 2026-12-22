@@ -34,9 +34,41 @@ private func children(_ element: AXUIElement) -> [AXUIElement] {
     value(element, "AXChildren") ?? []
 }
 
-func walk(_ element: AXUIElement, depth: Int = 10) -> [AXUIElement] {
-    if depth == 0 { return [element] }
-    return [element] + children(element).flatMap { walk($0, depth: depth - 1) }
+private struct AXElementKey: Hashable {
+    let element: AXUIElement
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(CFHash(element))
+    }
+
+    static func == (lhs: AXElementKey, rhs: AXElementKey) -> Bool {
+        CFEqual(lhs.element, rhs.element)
+    }
+}
+
+func walkBounded<Node: Hashable>(_ root: Node, depth: Int = 10, maxNodes: Int = 512,
+                                 children: (Node) -> [Node]) -> [Node] {
+    guard maxNodes > 0 else { return [] }
+    var result: [Node] = []
+    var visited: Set<Node> = [root]
+    var stack: [(Node, Int)] = [(root, max(0, depth))]
+    while let (node, remaining) = stack.popLast() {
+        result.append(node)
+        guard result.count < maxNodes, remaining > 0, visited.count < maxNodes else { continue }
+        var batch: [Node] = []
+        for child in children(node) {
+            guard visited.count < maxNodes else { break }
+            if visited.insert(child).inserted { batch.append(child) }
+        }
+        for child in batch.reversed() { stack.append((child, remaining - 1)) }
+    }
+    return result
+}
+
+func walk(_ element: AXUIElement, depth: Int = 10, maxNodes: Int = 512) -> [AXUIElement] {
+    walkBounded(AXElementKey(element: element), depth: depth, maxNodes: maxNodes) {
+        children($0.element).map(AXElementKey.init(element:))
+    }.map(\.element)
 }
 
 func press(_ element: AXUIElement?) throws {
@@ -213,6 +245,7 @@ struct Composer {
         launch.arguments = [path.path]
         launch.standardInput = FileHandle.nullDevice
         launch.standardOutput = FileHandle.nullDevice
+        launch.standardError = FileHandle.nullDevice
         try launch.run()
         launch.waitUntilExit()
         try pause(0.75)
@@ -259,6 +292,7 @@ struct Composer {
               let panel: AXUIElement = value(editor, "AXWindow"),
               value(panel, "AXTitle") == "Skydive Launcher" else { return false }
         let app = AXUIElementCreateApplication(process.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 1.5)
         let window: AXUIElement? = value(app, "AXFocusedWindow")
         let field: AXUIElement? = value(app, "AXFocusedUIElement")
         return InputCheck.focused(flag: state.focused,
@@ -322,6 +356,7 @@ struct Composer {
               let window: AXUIElement = value(editor, "AXWindow"),
               value(window, "AXTitle") == "Skydive Launcher" else { throw InputCheck.changed }
         let root = AXUIElementCreateApplication(process.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 1.5)
         let focusedWindow: AXUIElement? = value(root, "AXFocusedWindow")
         let focusedField: AXUIElement? = value(root, "AXFocusedUIElement")
         guard focusedWindow.map({ CFEqual($0, window) }) != false,

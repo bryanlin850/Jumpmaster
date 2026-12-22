@@ -3,11 +3,25 @@ import ScreenCaptureKit
 import Vision
 import CryptoKit
 
+let maxOverlayPNGBytes = 2_000_000
+
 struct Overlay: Encodable {
     let id: CGWindowID
     let lines: [String]
     let png: String?
     let messages: [Reply]
+    var image_omitted_reason: String? = nil
+    var image_bytes: Int? = nil
+}
+
+func encodeOverlayPNG(_ image: CGImage, limit: Int = maxOverlayPNGBytes) -> (png: String?, omittedReason: String?, byteCount: Int?) {
+    guard let bytes = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+        return (nil, "encoding_failed", nil)
+    }
+    if bytes.count > limit {
+        return (nil, "exceeds_2mb_limit", bytes.count)
+    }
+    return (bytes.base64EncodedString(), nil, nil)
 }
 
 // Skydive puts its replies in transparent annotation windows on each display.
@@ -90,9 +104,13 @@ struct Reply: Encodable {
 
 private func observations(_ image: CGImage) throws -> [TextLine] {
     let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .fast
+    request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
-    request.recognitionLanguages = ["en-US"]
+    request.automaticallyDetectsLanguage = true
+    let supported = Set((try? request.supportedRecognitionLanguages()) ?? ["en-US"])
+    let preferred = ["en-US", "zh-Hans", "zh-Hant", "ja-JP", "ko-KR"]
+    let languages = preferred.filter { supported.contains($0) }
+    request.recognitionLanguages = languages.isEmpty ? ["en-US"] : languages
     try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     return (request.results ?? []).compactMap { result in
         guard let line = result.topCandidates(1).first?.string else { return nil }
@@ -100,12 +118,36 @@ private func observations(_ image: CGImage) throws -> [TextLine] {
     }
 }
 
-@MainActor func readOverlays(pid: pid_t, images: Bool) async throws -> [Overlay] {
+private func processOverlay(shot: CGImage, windowID: CGWindowID, windowFrame: CGRect,
+                            pid: pid_t, images: Bool) throws -> Overlay? {
+    guard let (image, bounds) = cropWithBounds(shot) else { return nil }
+    let sx = windowFrame.width / Double(shot.width), sy = windowFrame.height / Double(shot.height)
+    let text = try observations(image).map { line in
+        // Vision uses a bottom-left origin. AX and ScreenCaptureKit use top-left.
+        let r = line.box
+        return TextLine(text: line.text, box: CGRect(
+            x: windowFrame.minX + (bounds.minX + r.minX * bounds.width) * sx,
+            y: windowFrame.minY + (bounds.minY + (1 - r.maxY) * bounds.height) * sy,
+            width: r.width * bounds.width * sx, height: r.height * bounds.height * sy))
+    }
+    let pixels = image.dataProvider?.data
+    let digest = pixels.map { SHA256.hash(data: $0 as Data).description }
+    let snapshot = "\(pid)/\(windowID)/\(windowFrame)/\(bounds)/\(digest ?? "")"
+    let messages = digest == nil ? [] : Reply.group(text, snapshot: snapshot)
+    let lines = text.map { $0.text }
+    let encoded = images ? encodeOverlayPNG(image) : (png: nil, omittedReason: nil, byteCount: nil)
+    return Overlay(id: windowID, lines: lines, png: encoded.png, messages: messages,
+                   image_omitted_reason: encoded.omittedReason, image_bytes: encoded.byteCount)
+}
+
+func readOverlays(pid: pid_t, images: Bool) async throws -> [Overlay] {
     let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     var results: [Overlay] = []
     for window in content.windows where window.owningApplication?.processID == pid &&
         window.owningApplication?.bundleIdentifier == "com.openai.sky.dive" &&
         window.windowLayer == 102 && (window.title ?? "").isEmpty {
+        try Task.checkCancellation()
+        guard window.frame.width > 0, window.frame.height > 0 else { continue }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let options = SCStreamConfiguration()
         let scale = min(Double(filter.pointPixelScale), 5120 / max(window.frame.width, window.frame.height))
@@ -116,27 +158,13 @@ private func observations(_ image: CGImage) throws -> [TextLine] {
         options.shouldBeOpaque = false
         options.backgroundColor = CGColor.clear
         let shot = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: options)
-        guard let (image, bounds) = cropWithBounds(shot) else { continue }
-        let sx = window.frame.width / Double(shot.width), sy = window.frame.height / Double(shot.height)
-        let text = try observations(image).map { line in
-            // Vision uses a bottom-left origin. AX and ScreenCaptureKit use top-left.
-            let r = line.box
-            return TextLine(text: line.text, box: CGRect(
-                x: window.frame.minX + (bounds.minX + r.minX * bounds.width) * sx,
-                y: window.frame.minY + (bounds.minY + (1 - r.maxY) * bounds.height) * sy,
-                width: r.width * bounds.width * sx, height: r.height * bounds.height * sy))
+        let windowID = window.windowID
+        let frame = window.frame
+        if let overlay = try await Task.detached(priority: .userInitiated, operation: {
+            try processOverlay(shot: shot, windowID: windowID, windowFrame: frame, pid: pid, images: images)
+        }).value {
+            results.append(overlay)
         }
-        let pixels = image.dataProvider?.data
-        let digest = pixels.map { SHA256.hash(data: $0 as Data).description }
-        let snapshot = "\(pid)/\(window.windowID)/\(window.frame)/\(bounds)/\(digest ?? "")"
-        let messages = digest == nil ? [] : Reply.group(text, snapshot: snapshot)
-        let lines = text.map { $0.text }
-        var png: String?
-        if images, let bytes = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
-           bytes.count <= 2_000_000 {
-            png = bytes.base64EncodedString()
-        }
-        results.append(Overlay(id: window.windowID, lines: lines, png: png, messages: messages))
     }
     return results
 }
