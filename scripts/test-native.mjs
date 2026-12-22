@@ -30,13 +30,20 @@ try {
   console.log(run(check, []).trim())
   const bridgeSources = ['Bridge', 'Session', 'Recovery', 'Composer', 'InputCheck', 'Overlay', 'Dismiss']
     .map(name => fileURLToPath(new URL('../src/' + name + '.swift', import.meta.url)))
-  for (const name of ['FocusCheck', 'RecoveryCheck']) {
+  for (const name of ['FocusCheck', 'RecoveryCheck', 'HardeningCheck']) {
     const executable = join(scratch, name)
     const source = fileURLToPath(new URL('../tests/' + name + '.swift', import.meta.url))
     run('xcrun', ['swiftc', '-D', 'JUMPMASTER_NATIVE', '-warnings-as-errors',
       source, ...bridgeSources, '-o', executable])
     console.log(run(executable, []).trim())
   }
+  const framingCheck = join(scratch, 'ServerFramingCheck')
+  run('xcrun', ['swiftc', '-D', 'JUMPMASTER_NATIVE', '-warnings-as-errors',
+    fileURLToPath(new URL('../tests/ServerFramingCheck.swift', import.meta.url)),
+    ...bridgeSources,
+    ...['Server', 'Pilot', 'TaskMonitor'].map(name => fileURLToPath(new URL('../native/' + name + '.swift', import.meta.url))),
+    '-o', framingCheck])
+  console.log(run(framingCheck, []).trim())
   const settings = JSON.parse(readFileSync(new URL('mcp.json', release))).mcpServers.jumpmaster
   const app = dirname(dirname(dirname(settings.command)))
   const bundle = join(scratch, 'Jumpmaster.app')

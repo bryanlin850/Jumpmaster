@@ -114,7 +114,7 @@ export class Session {
   async status(id, signal) {
     if (id && this.ctl.last?.id !== id) throw missing()
     const status = await this.observer('status', {}, signal)
-    if (!this.store) return status
+    if (!this.store) return { ...status, task_monitor: 'disabled' }
     const task = id && this.ctl.last?.id === id ? this.ctl.last?.track?.() : null
     return { ...status, task_monitor: this.store.checkpoint() ? 'available' : 'ui_fallback', ...(task && { task }) }
   }

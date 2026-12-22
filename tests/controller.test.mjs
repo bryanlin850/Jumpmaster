@@ -141,3 +141,8 @@ test('failed dismissal never falls back to hide or stop and releases the guard',
   await ctrl.cleanup('hide')
   assert.deepEqual(calls, ['dismiss', 'hide'])
 })
+
+test('status reports task_monitor as disabled when no store is configured', async () => {
+  const { ctrl } = fake()
+  assert.equal((await ctrl.status()).task_monitor, 'disabled')
+})

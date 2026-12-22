@@ -14,9 +14,33 @@ final class SessionLock {
         var inode: UInt64 = 0
     }
 
-    private static var directory: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/skydive-mcp")
+    static let preferredSubpath = "Library/Application Support/Jumpmaster"
+    static let legacySubpath = "Library/Caches/skydive-mcp"
+
+    private static func legacyActive(at folder: URL) -> Bool {
+        for (name, checkSize) in [("composer.lock", true), ("approval.lock", false)] {
+            let fd = open(folder.appending(path: name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            if fd < 0 { continue }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_uid == getuid(),
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+            if checkSize && info.st_size > 0 { return true }
+            var query = flock()
+            query.l_type = Int16(F_RDLCK)
+            query.l_whence = Int16(SEEK_SET)
+            if fcntl(fd, F_GETLK, &query) == 0, query.l_type != F_UNLCK { return true }
+        }
+        return false
     }
+
+    static func lockDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        let legacy = home.appending(path: legacySubpath)
+        if legacyActive(at: legacy) { return legacy }
+        return home.appending(path: preferredSubpath)
+    }
+
+    private static var directory: URL { lockDirectory() }
 
     private static func metadata(_ fd: Int32) throws -> Snapshot {
         var info = stat()
@@ -43,13 +67,14 @@ final class SessionLock {
     }
 
     static func promptLock() throws -> Int32 {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+        let folder = Self.directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         // A first-ever reset also needs an existing inode for revalidation.
-        let seed = open(directory.appending(path: "composer.lock").path, O_RDONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+        let seed = open(folder.appending(path: "composer.lock").path, O_RDONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
         guard seed >= 0 else { throw BridgeError("lock", "Cannot prepare the Skydive reservation.") }
         close(seed)
-        let fd = open(directory.appending(path: "approval.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        let fd = open(folder.appending(path: "approval.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw BridgeError("lock", "Cannot check for a pending reset.") }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             close(fd)

@@ -1,7 +1,148 @@
 import Foundation
 
+enum StdioFrame: Equatable {
+    case line(Data)
+    case oversized
+}
+
+// Cap incoming lines while bytes arrive instead of letting readLine() buffer
+// an arbitrarily large message before checking its length.
+struct BoundedLineReader {
+    static let defaultLimit = 1_048_576
+    let limit: Int
+    private var buffer: [UInt8] = []
+    private var overflowed = false
+
+    init(limit: Int = Self.defaultLimit) {
+        self.limit = limit
+    }
+
+    private mutating func emit() -> StdioFrame? {
+        if overflowed {
+            overflowed = false
+            return .oversized
+        }
+        if buffer.last == 13 { buffer.removeLast() }
+        guard !buffer.isEmpty else { return nil }
+        let data = Data(buffer)
+        buffer.removeAll(keepingCapacity: true)
+        return .line(data)
+    }
+
+    mutating func consume(_ chunk: UnsafeBufferPointer<UInt8>) -> [StdioFrame] {
+        var frames: [StdioFrame] = []
+        var start = 0
+        while start < chunk.count {
+            var end = start
+            while end < chunk.count && chunk[end] != 10 { end += 1 }
+            let sliceCount = end - start
+            if !overflowed && sliceCount > 0 {
+                if buffer.count + sliceCount > limit {
+                    buffer.removeAll(keepingCapacity: false)
+                    overflowed = true
+                } else {
+                    buffer.append(contentsOf: UnsafeBufferPointer(
+                        start: chunk.baseAddress!.advanced(by: start), count: sliceCount))
+                }
+            }
+            if end < chunk.count {
+                if let frame = emit() { frames.append(frame) }
+                start = end + 1
+            } else {
+                start = end
+            }
+        }
+        return frames
+    }
+
+    mutating func finish() -> [StdioFrame] {
+        guard overflowed || !buffer.isEmpty else { return [] }
+        return emit().map { [$0] } ?? []
+    }
+
+    static func stream(fd: Int32, limit: Int = Self.defaultLimit) -> AsyncStream<StdioFrame> {
+        AsyncStream { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var reader = BoundedLineReader(limit: limit)
+                var chunk = [UInt8](repeating: 0, count: 65_536)
+                while true {
+                    let count = read(fd, &chunk, chunk.count)
+                    if count < 0 && errno == EINTR { continue }
+                    if count <= 0 { break }
+                    let frames = chunk.withUnsafeBufferPointer { raw in
+                        reader.consume(UnsafeBufferPointer(start: raw.baseAddress, count: count))
+                    }
+                    for frame in frames { continuation.yield(frame) }
+                }
+                for frame in reader.finish() { continuation.yield(frame) }
+                continuation.finish()
+            }
+        }
+    }
+}
+
+// Keep stdout writes off @MainActor so a slow MCP client cannot stall
+// request cancellation, stop calls, or other in-flight tool work.
+final class StdoutWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "local.jumpmaster.stdout", qos: .userInitiated)
+    private let fd: Int32
+    private let onError: @Sendable () -> Void
+    private var closed = false
+
+    init(fd: Int32 = STDOUT_FILENO, onError: @escaping @Sendable () -> Void = { exit(0) }) {
+        self.fd = fd
+        self.onError = onError
+    }
+
+    func enqueue(_ data: Data) {
+        queue.async { [self] in
+            guard !closed else { return }
+            let ok = data.withUnsafeBytes { bytes in
+                guard let base = bytes.baseAddress else { return true }
+                var offset = 0
+                while offset < bytes.count {
+                    let written = write(fd, base.advanced(by: offset), bytes.count - offset)
+                    if written < 0 && errno == EINTR { continue }
+                    if written <= 0 { return false }
+                    offset += written
+                }
+                return true
+            }
+            if !ok {
+                closed = true
+                onError()
+            }
+        }
+    }
+
+    func drain(timeout: TimeInterval = 2.0) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            final class ResumeOnce: @unchecked Sendable {
+                private let lock = NSLock()
+                private var continuation: CheckedContinuation<Void, Never>?
+                init(_ continuation: CheckedContinuation<Void, Never>) {
+                    self.continuation = continuation
+                }
+                func call() {
+                    lock.lock()
+                    let target = continuation
+                    continuation = nil
+                    lock.unlock()
+                    target?.resume()
+                }
+            }
+            let once = ResumeOnce(continuation)
+            queue.async { once.call() }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
+                once.call()
+            }
+        }
+    }
+}
+
 @MainActor final class Server {
     private let pilot = Pilot()
+    private let writer = StdoutWriter()
     private var requests: [String: Task<Void, Never>] = [:]
     private var initialized = false
     private let schema: Object
@@ -15,16 +156,17 @@ import Foundation
     }
 
     func serve() async {
-        let lines = AsyncStream<String> { stream in
-            DispatchQueue.global(qos: .userInitiated).async {
-                while let line = readLine() { stream.yield(line) }
-                stream.finish()
+        let frames = BoundedLineReader.stream(fd: STDIN_FILENO)
+        for await frame in frames {
+            switch frame {
+            case .oversized:
+                fail(NSNull(), -32700, "Invalid or oversized JSON")
+            case .line(let data):
+                autoreleasepool { receive(data) }
             }
         }
-        for await line in lines where !line.isEmpty {
-            autoreleasepool { receive(line) }
-        }
         for request in requests.values { request.cancel() }
+        await writer.drain()
     }
 
     private func send(_ id: Any, _ result: Object, error: Bool = false) {
@@ -32,7 +174,7 @@ import Foundation
         guard var data = try? JSONSerialization.data(withJSONObject: response, options: .withoutEscapingSlashes)
         else { return }
         data.append(10)
-        do { try FileHandle.standardOutput.write(contentsOf: data) } catch { exit(0) }
+        writer.enqueue(data)
     }
 
     private func fail(_ id: Any, _ code: Int, _ message: String) {
@@ -47,9 +189,9 @@ import Foundation
         return nil
     }
 
-    private func receive(_ line: String) {
-        guard line.utf8.count <= 1_048_576,
-              let data = try? JSONSerialization.jsonObject(with: Data(line.utf8), options: .fragmentsAllowed)
+    private func receive(_ raw: Data) {
+        guard raw.count <= BoundedLineReader.defaultLimit,
+              let data = try? JSONSerialization.jsonObject(with: raw, options: .fragmentsAllowed)
         else { return fail(NSNull(), -32700, "Invalid or oversized JSON") }
         guard let object = data as? Object, object["jsonrpc"] as? String == "2.0",
               let method = object["method"] as? String else { return fail(NSNull(), -32600, "Invalid request") }

@@ -32,14 +32,23 @@ test('handshake, tool list, bounds, invalid input and extra arguments', async t 
 test('overlay images are separate MCP blocks and never embedded in JSON', async t => {
   const client = await connect(t, (action, { images }) => {
     assert.equal(action, 'read')
-    return { overlays: [{ id: 8, lines: ['abc'], png: images ? 'aW1hZ2U=' : undefined }] }
+    return { overlays: [{ id: 8, lines: ['abc'], png: images ? 'aW1hZ2U=' : undefined },
+      { id: 9, lines: ['big'], image_omitted_reason: 'exceeds_2mb_limit', image_bytes: 2_500_000 }] }
   })
   const result = await client.callTool({ name: 'jumpmaster_read', arguments: { include_images: true } })
   assert.equal(result.content[1].mimeType, 'image/png')
   assert.equal(result.structuredContent.overlays[0].image_index, 0)
+  assert.equal(result.structuredContent.overlays[1].image_omitted_reason, 'exceeds_2mb_limit')
+  assert.equal(result.structuredContent.overlays[1].image_bytes, 2_500_000)
   assert.ok(!result.content[0].text.includes('aW1hZ2U='))
   const plain = await client.callTool({ name: 'jumpmaster_read', arguments: {} })
   assert.equal(plain.content.length, 1)
+})
+
+test('status aligns task_monitor field shape with native server when disabled', async t => {
+  const client = await connect(t, () => ({ state: { composer: 'text', activity: 'idle', screenRecording: false } }))
+  const status = await client.callTool({ name: 'jumpmaster_status', arguments: {} })
+  assert.equal(status.structuredContent.task_monitor, 'disabled')
 })
 
 test('native draft protection is propagated as a tool error', async t => {

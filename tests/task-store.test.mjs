@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs'
 import { Controller, problem } from '../src/controller.mjs'
 import { TaskStore } from '../src/task-store.mjs'
 
@@ -22,7 +22,7 @@ function fixture(t) {
       request: instruction, state: 'done', title: 'ignored', ...patch }
     writer.prepare('INSERT OR REPLACE INTO tasks(id, record) VALUES (?, ?)').run(id, Buffer.from(JSON.stringify(record)))
   }
-  t.after(() => { writer.close(); rmSync(dir, { recursive: true, force: true }) })
+  t.after(() => { try { writer.close() } catch {}; rmSync(dir, { recursive: true, force: true }) })
   const store = new TaskStore(dir, () => 100000)
   return { dir, file, writer, store, add }
 }
@@ -135,6 +135,24 @@ test('later tasks suppress overlay attribution', async t => {
   assert.equal(r.task.newer_task, true)
   assert.ok(!r.new_overlay_text)
   assert.ok(!JSON.stringify(r).includes('private content'))
+})
+
+test('store fails closed on symlinked WAL sidecars and reads active WAL commits', t => {
+  const { store, writer, file, add } = fixture(t)
+  writer.exec('PRAGMA journal_mode=WAL')
+  add(1)
+  const mark = store.checkpoint()
+  assert.ok(mark)
+  const read = store.track(mark, instruction)
+  add(2)
+  assert.equal(read().id, 2)
+  const target = join(file, '..', 'outside.wal')
+  const wal = file + '-wal'
+  writer.close()
+  try { unlinkSync(wal) } catch {}
+  symlinkSync(target, wal)
+  assert.equal(store.checkpoint(), null)
+  assert.equal(read(), null)
 })
 
 test('pending rows prevent a premature idle report', async t => {

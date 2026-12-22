@@ -31,7 +31,7 @@ export class Controller {
 
   async status() {
     const status = await this.call('status')
-    if (!this.store) return status
+    if (!this.store) return { ...status, task_monitor: 'disabled' }
     const task = this.last?.track?.()
     return { ...status, task_monitor: this.store.checkpoint() ? 'available' : 'ui_fallback',
       ...(task && { task }) }
